@@ -2,6 +2,7 @@
 const $=id=>document.getElementById(id);
 const V3='https://www.googleapis.com/drive/v3/',API=V3+'files',UP='https://www.googleapis.com/upload/drive/v3/files';
 const GA='application/vnd.google-apps.',FOLDER=GA+'folder',LINK=GA+'shortcut';
+const ESN=new Intl.Collator('es',{numeric:true});
 const FIELDS='id,name,mimeType,description,modifiedTime,createdTime,size,md5Checksum,parents,starred,thumbnailLink,webViewLink,shared,ownedByMe,owners(displayName,emailAddress),lastModifyingUser(displayName),permissionIds,folderColorRgb,explicitlyTrashed,appProperties,imageMediaMetadata(width,height,time,cameraModel),videoMediaMetadata(width,height,durationMillis),shortcutDetails(targetId,targetMimeType)';
 const PC=location.hostname=='localhost';
 // En Android la voz funciona distinto: el micrófono solo lo puede usar un proceso a la vez, así que no se mide el sonido ni se elige micrófono
@@ -162,7 +163,7 @@ function session(){
   }
   return waiting.p;
 }
-function reset(){veil=new Set();veilAt=0;veilJob=null;outside=[];asides=[];wide_=wideNext=false;base=null;links=[];dirs_=[];stack=[];tree=null;root=null;me=null;hist=[];pos=-1;clip=null;lastUndo=null;track();clearSel();side()}
+function reset(){idx=null;clearTimeout(idxSave);found.clear();veil=new Set();veilAt=0;veilJob=null;outside=[];asides=[];wide_=wideNext=false;base=null;links=[];dirs_=[];stack=[];tree=null;root=null;me=null;hist=[];pos=-1;clip=null;lastUndo=null;track();clearSel();side()}
 function login(other){
   if(!cfg.client)return settings();
   if(!window.google?.accounts){loadGoogle();throw Error('todavía no hay conexión con Google; prueba otra vez en unos segundos')}
@@ -182,7 +183,7 @@ function login(other){
 async function start(){
   loading();
   try{
-    const[d,a]=await Promise.all([api(`${API}/${cfg.root||'root'}?fields=id,name,mimeType&supportsAllDrives=true`).then(r=>r.json()),about()]);
+    const[d,a]=await Promise.all([api(`${API}/${cfg.root||'root'}?fields=id,name,mimeType&supportsAllDrives=true`).then(r=>r.json()),about(),cfg.email?idxLoad():0,setVeil()]);
     if(d.mimeType!=FOLDER)throw Error('el enlace de Ajustes no es de una carpeta');
     await setVeil();if(veiled(d))throw Error('esa carpeta no está disponible en la app. Cambia el enlace en Ajustes');
     me=a;cfg.email=a.user?.emailAddress;saveCfg();root={id:d.id,name:cfg.root?d.name:'Mi unidad'};stack=[root];
@@ -193,7 +194,9 @@ async function start(){
     }
   }catch(e){$('list').replaceChildren();say('No se ha podido abrir. Pulsa Conectar para volver a intentarlo.');$('login').hidden=false;throw e}
   if(!base&&!cfg.root)toast('En esta cuenta ('+(cfg.email||'')+') no está la carpeta EDIFICIO. Si te has equivocado de cuenta, pulsa el círculo de arriba a la derecha y elige «Cambiar de cuenta».');
-  side();await show();if(base||cfg.root)everything().then(l=>{if(!dirs_.length)dirs_=l.filter(isDir);spots()}).catch(()=>{});
+  side();await show();if(base||cfg.root)everything().then(l=>{if(!dirs_.length)dirs_=l.filter(isDir);spots();
+    // Se adelanta la lectura del grupo de WhatsApp (solo en memoria) para que la primera búsqueda no espere
+    setTimeout(()=>chatFiles(l).filter(canChat).forEach(f=>chatLoad(f).catch(()=>{})),1500)}).catch(()=>{});
 }
 const about=async()=>(await api(V3+'about?fields=user(displayName,emailAddress,photoLink),storageQuota(limit,usage,usageInDriveTrash)')).json();
 async function api(url,opt={},tries=0){
@@ -208,10 +211,13 @@ async function api(url,opt={},tries=0){
     if(tries<5&&(r.status==429||/rateLimit/i.test(err.errors?.[0]?.reason||'')||(read&&r.status>=500)))return again();
     throw Error(err.message||'error '+r.status);
   }
+  if(!read)idxTouch();
   return r;
 }
 const send=(url,method,body)=>api(url,{method,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-const patch=(id,params,body)=>send(`${API}/${id}?`+new URLSearchParams({supportsAllDrives:true,...params}),'PATCH',body);
+const patch=async(id,params,body)=>{const r=await send(`${API}/${id}?`+new URLSearchParams({supportsAllDrives:true,...params,fields:'trashed,'+FIELDS}),'PATCH',body);
+  // El 00edndice se corrige con la respuesta, sin esperar a que Google avise del cambio
+  try{const f=await r.clone().json();if(idx&&f.id&&f.parents)idxPut(idx,f)}catch(e){}return r};
 const mkdir=async(name,parent)=>(await send(API+'?supportsAllDrives=true&fields=id,name,mimeType','POST',{name,mimeType:FOLDER,parents:[parent]})).json();
 
 /* Carpetas vetadas: las que se llaman «backup…» no existen para la app, ni lo que hay dentro. Todas las listas de Drive pasan por query, y ahí se quitan */
@@ -294,29 +300,94 @@ function graft(all,from=[[root.id,[root]]]){
 }
 const dirSig=l=>l.map(f=>f.id+f.name+f.trail.map(t=>t.id)).sort().join('|');
 function setDirs(all){
-  dirs_=graft(all.filter(isDir)).sort((a,b)=>a.name.localeCompare(b.name,'es',{numeric:true}));dirAt=Date.now();spots();
-  if(base){const s=links.map(f=>f.id+f.name).join();links=all.filter(f=>isDir(f)&&f.parents?.[0]==base.id&&f.id!=root.id).sort((a,b)=>a.name.localeCompare(b.name,'es',{numeric:true}));if(links.map(f=>f.id+f.name).join()!=s)side()}
+  dirs_=graft(all.filter(isDir)).sort((a,b)=>ESN.compare(a.name,b.name));dirAt=Date.now();spots();
+  if(base){const s=links.map(f=>f.id+f.name).join();links=all.filter(f=>isDir(f)&&f.parents?.[0]==base.id&&f.id!=root.id).sort((a,b)=>ESN.compare(a.name,b.name));if(links.map(f=>f.id+f.name).join()!=s)side()}
 }
 /* Mira si hay carpetas nuevas, cambiadas o borradas en Drive; devuelve si algo cambió */
 async function freshDirs(wait=15e3){
   if(!root||!valid()||!navigator.onLine||Date.now()-dirAt<wait)return false;
-  const r=root,old=dirSig(dirs_);dirAt=Date.now();const l=await query(`mimeType='${FOLDER}' and trashed=false`);if(r!=root)return false;
+  const r=root,old=dirSig(dirs_);dirAt=Date.now();if(canSync()){await sync();return r==root&&dirSig(dirs_)!=old}
+  const l=await query(`mimeType='${FOLDER}' and trashed=false`);if(r!=root)return false;
   setDirs(l);if(dirSig(dirs_)==old)return false;tree=null;return true;
 }
+/* ---------- Índice en segundo plano ---------- */
+/* La lista de todo el Drive (nombres, carpetas, fechas…, no el contenido) se guarda en este dispositivo. Al arrancar se carga de ahí y a Google solo se le
+   pregunta qué ha cambiado desde la última vez, así que tarda lo mismo con cien archivos que con miles. Lo vetado no entra nunca en ella */
+const IDXV='1'+FIELDS,IDXOLD=3*36e5;let idx=null,idxAt=0,idxRun=Promise.resolve(),idxSave=0,idxLate=0,idxFresh=null;
+const veilSig=()=>[...veil].sort().join();
+function idxStore(access,fn){
+  return new Promise((ok,ko)=>{
+    const o=indexedDB.open('indice',1);o.onupgradeneeded=()=>o.result.createObjectStore('i',{keyPath:'who'});o.onerror=()=>ko(o.error);
+    o.onsuccess=()=>{const db=o.result,t=db.transaction('i',access),r=fn(t.objectStore('i'));t.oncomplete=()=>{db.close();ok(r?.result)};t.onerror=t.onabort=()=>{db.close();ko(t.error)}};
+  });
+}
+async function idxLoad(){
+  const who=cfg.email,x=await idxStore('readonly',s=>s.get(who)).catch(()=>null);
+  if(x&&x.v==IDXV&&who==cfg.email&&!idx)idx={who,token:x.token,at:x.at,veil:x.veil,map:new Map(x.files.map(f=>[f.id,f]))};
+}
+function idxKeep(){
+  clearTimeout(idxSave);idxSave=setTimeout(()=>{const i=idx;if(!i)return;
+    const files=[...i.map.values()].filter(f=>!veiled(f)).map(({trail,loose,...f})=>f);
+    idxStore('readwrite',s=>{s.clear();return s.put({who:i.who,v:IDXV,token:i.token,at:i.at,veil:i.veil,files})}).catch(()=>{})},2500);
+}
+const idxPut=(i,f)=>{if(f.trashed||veiled(f))return i.map.delete(f.id);const{trashed,...x}=f;i.map.set(x.id,x);return true};
+// Las lecturas van de una en una para que no se pisen
+const inTurn=fn=>{const p=idxRun.then(fn);idxRun=p.catch(()=>{});return p};
+/* Pide a Google solo lo que ha cambiado; devuelve si había algo */
+const idxPull=()=>inTurn(async()=>{
+  const i=idx;if(!i)return false;let any=false,t=i.token;
+  do{
+    const d=await(await api(V3+'changes?'+new URLSearchParams({pageToken:t,pageSize:1000,supportsAllDrives:true,includeItemsFromAllDrives:true,fields:`nextPageToken,newStartPageToken,changes(changeType,fileId,removed,file(trashed,${FIELDS}))`}))).json();
+    for(const c of d.changes||[]){if(!c.fileId)continue;if(c.removed||!c.file)any=i.map.delete(c.fileId)||any;else any=idxPut(i,c.file)||any}
+    t=d.nextPageToken;i.token=t||d.newStartPageToken||i.token;
+  }while(t);
+  idxAt=Date.now();if(any&&i==idx)idxKeep();return any;
+});
+/* Lista completa: solo la primera vez y, de tarde en tarde, por detrás, para renovar las miniaturas (caducan) */
+const idxFull=tick=>inTurn(async()=>{
+  const who=cfg.email,at=Date.now(),{startPageToken:token}=await api(V3+'changes/startPageToken?supportsAllDrives=true').then(r=>r.json()).catch(()=>({})),all=await query('trashed=false',{tick});
+  // Sin testigo de cambios no hay 00edndice que mantener: se releer00e1 todo, como antes
+  if(who!=cfg.email||!root)return;idx={who,token,at,veil:veilSig(),map:new Map(all.map(f=>[f.id,f]))};idxAt=at;idxKeep();
+});
+const lay=()=>{const all=[...idx.map.values()].filter(f=>!veiled(f));setDirs(all);outside=links.length?graft(all,links.map(l=>[l.id,[OUT,{id:l.id,name:l.name}]])):[];return graft(all)};
+const canSync=()=>idx&&tree&&!cfg.root&&root&&valid()&&navigator.onLine;
+/* Pone el índice al día sin que nadie espere */
+async function sync(){
+  if(!canSync()||!idx.token)return false;const r=root,any=await idxPull();if(any&&r==root&&idx&&tree)tree=Promise.resolve(lay());return any;
+}
+const hum=()=>sync().catch(()=>{});
+// Tras un cambio hecho aquí, Google puede tardar unos segundos en contarlo: se vuelve a mirar
+const idxTouch=()=>{found.clear();clearTimeout(idxLate);idxLate=setTimeout(hum,5000)};
+setInterval(()=>{if(!document.hidden)hum()},12e4);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&Date.now()-idxAt>3e4)hum()});
 /* Todo el Drive de una vez: mucho más rápido que ir carpeta por carpeta */
 async function flat(){
-  const n=seq,all=await query('trashed=false',{tick:c=>{if(n==seq&&mode!='folder')say('Leyendo tus documentos… '+count(c,'elemento','elementos'))}});
-  setDirs(all);outside=links.length?graft(all,links.map(l=>[l.id,[OUT,{id:l.id,name:l.name}]])):[];return graft(all);
+  const n=seq,r=root,tick=c=>{if(n==seq&&mode!='folder')say('Leyendo tus documentos… '+count(c,'elemento','elementos'))};
+  await Promise.all([setVeil(),idx?0:idxLoad()]);
+  if(idx&&(idx.who!=cfg.email||idx.veil!=veilSig()))idx=null;
+  if(idx&&!idx.token)idx=null;
+  if(idx)try{await idxPull()}catch(e){idx=null}
+  if(!idx)await idxFull(tick);
+  else if(Date.now()-idx.at>IDXOLD&&!idxFresh)idxFresh=setTimeout(()=>idxFull().then(()=>{if(r==root&&idx&&tree)tree=Promise.resolve(lay())}).catch(()=>{}).finally(()=>{idxFresh=null}),6000);
+  if(!idx||r!=root)throw Error('se ha cambiado de cuenta');
+  return lay();
+}
+/* Lo que Google encuentra dentro de los documentos: solo hacen falta los identificadores. Se recuerda unos minutos */
+const found=new Map();
+function findIds(q,max=2000){
+  const c=found.get(q);if(c&&Date.now()-c.t<3e5)return c.p;
+  const p=query(q,{max,fields:'nextPageToken,files(id,name,mimeType,parents,shortcutDetails)'}).then(l=>new Set(l.map(f=>f.id)));found.set(q,{t:Date.now(),p});p.catch(()=>found.delete(q));return p;
 }
 function everything(){
   if(!tree){const p=cfg.root?walk([root]):flat();tree=p;p.catch(()=>{if(tree==p)tree=null})}
+  else if(Date.now()-idxAt>3e4)hum();
   return tree;
 }
 async function under(trail){
   if(trail[0].id!=root.id)return walk(trail);
   if(trail.length==1)return everything();
   const id=trail[trail.length-1].id;
-  return tree?(await tree).filter(f=>f.trail.some(t=>t.id==id)):walk(trail);
+  return tree||idx&&!cfg.root?(await everything()).filter(f=>f.trail.some(t=>t.id==id)):walk(trail);
 }
 const SHARED={id:'',name:'Compartidos conmigo',view:()=>shared()};
 /* Los resultados que da Google no traen el camino: se busca subiendo de carpeta en carpeta */
@@ -377,9 +448,9 @@ async function search(text=$('q').value.trim()){
   if(n==seq)paint(all.filter(f=>{const s=fold(f.name+' '+(f.description||''));return words.every(w=>s.includes(w))}),{search:true,empty:'Ningún nombre coincide.',buttons:[el('button',{textContent:'Buscar también dentro de los documentos',onclick:guard(()=>inside(text))})]});
 }
 const inside=text=>virtual('Documentos que contienen «'+text+'»',async()=>{askChat(seq,textHits(text),true);const w=fold(text).split(/\s+/),split=l=>{const by=f=>w.every(x=>fold(f.name).includes(x));return[...l.filter(by).map(f=>({...f,group:'Por el nombre'})),...l.filter(f=>!by(f)).map(f=>({...f,group:TEXTO}))]};
-  const l=loose(await query(`fullText contains '${text.replace(/[\\']/g,'\\$&')}' and trashed=false`,{max:1000}));
-  if(!scoped())return split(l);
-  const ids=new Set(l.map(f=>f.id));return split((await pool()).filter(f=>ids.has(f.id)));
+  const q=`fullText contains '${text.replace(/[\\']/g,'\\$&')}' and trashed=false`;
+  if(scoped()){const ids=await findIds(q);return split((await pool()).filter(f=>ids.has(f.id)))}
+  return split(loose(await query(q,{max:1000})));
 },{search:true,empty:'Google no encuentra ese texto en ningún documento.'});
 function up(){
   online();if(mode!='folder')return show();
@@ -407,9 +478,10 @@ async function restore(l){
 }
 
 /* ---------- Lista ---------- */
+const ESB=new Intl.Collator('es',{numeric:true,sensitivity:'base'});
 const SORT={
-  name:(a,b)=>a.name.localeCompare(b.name,'es',{numeric:true,sensitivity:'base'}),
-  date:(a,b)=>(b.modifiedTime||'').localeCompare(a.modifiedTime||''),
+  name:(a,b)=>ESB.compare(a.name,b.name),
+  date:(a,b)=>{const x=a.modifiedTime||'',y=b.modifiedTime||'';return x<y?1:x>y?-1:0},
   size:(a,b)=>(+b.size||0)-(+a.size||0),
   type:(a,b)=>LOOK[look(a)][2].localeCompare(LOOK[look(b)][2],'es')
 };
@@ -1167,7 +1239,7 @@ async function sendFile(file,parent,replace,tick){
     const end=Math.min(pos+CHUNK,file.size),head={};
     if(check)head['Content-Range']=`bytes */${file.size}`;else if(file.size)head['Content-Range']=`bytes ${pos}-${end-1}/${file.size}`;
     let r=null;try{r=await fetch(url,{method:'PUT',headers:head,body:check?undefined:file.slice(pos,end)})}catch(e){}
-    if(r?.ok)return r.json().catch(()=>({}));
+    if(r?.ok){idxTouch();return r.json().catch(()=>({}))}
     if(r?.status==308){
       const got=r.headers.get('Range');pos=got?+got.split('-')[1]+1:check?0:end;
       check=false;fails=0;tick(pos/file.size);continue;
@@ -1307,8 +1379,8 @@ function matcher(list){
 /* Google busca dentro de los documentos y del texto que se lee en las fotos; necesita la palabra completa */
 async function insideTopic(list){
   const w=[...new Set(list.flatMap(x=>/[aeiouáéíóú]$/i.test(x)&&!/\s/.test(x)?[x,x+'s']:[x]))],parts=[];for(let i=0;i<w.length;i+=12)parts.push(w.slice(i,i+12));
-  const l=await Promise.all(parts.map(p=>query(`(${p.map(x=>`fullText contains '${/\s/.test(x)?'"':''}${x.replace(/[\\'"]/g,'\\$&')}${/\s/.test(x)?'"':''}'`).join(' or ')}) and trashed=false`,{max:500})));
-  return new Set(l.flat().map(f=>f.id));
+  const l=await Promise.all(parts.map(p=>findIds(`(${p.map(x=>`fullText contains '${/\s/.test(x)?'"':''}${x.replace(/[\\'"]/g,'\\$&')}${/\s/.test(x)?'"':''}'`).join(' or ')}) and trashed=false`)));
+  return new Set(l.flatMap(s=>[...s]));
 }
 async function topic(gid,sid){
   online();const g=topics().find(x=>x.id==gid),s=sid&&g?.sub.find(x=>x.id==sid);if(!g||sid&&!s)throw Error('esa búsqueda ya no existe');
@@ -1375,7 +1447,7 @@ async function folderSearch(id){
   const list=[...new Set(path.slice(-2).flatMap(spokenWords))].filter(w=>!/^(vari[oa]s|otr[oa]s|general(es)?|carpetas?|\d+)$/.test(w)),own=spokenWords(d.name).some(w=>list.includes(w)),use=own&&list.length<=4&&!/\d/.test(d.name);
   const out=[],seen_=new Set(),put=(f,group)=>{if(!isDir(f)&&!seen_.has(f.id)){seen_.add(f.id);out.push({...f,group})}};
   all.filter(f=>f.trail.some(t=>t.id==id)).forEach(f=>put(f,'En la carpeta «'+d.name+'»'));
-  const chip=(t,on,f)=>el('button',{className:on?'pri':'',textContent:t,onclick:guard(f)}),sub=all.filter(f=>isDir(f)&&f.trail[f.trail.length-1].id==id).sort((a,b)=>a.name.localeCompare(b.name,'es',{numeric:true}));
+  const chip=(t,on,f)=>el('button',{className:on?'pri':'',textContent:t,onclick:guard(f)}),sub=all.filter(f=>isDir(f)&&f.trail[f.trail.length-1].id==id).sort((a,b)=>ESN.compare(a.name,b.name));
   const up_=d.trail.length>1?d.trail[d.trail.length-1]:null;
   const opt=note=>({keep:true,search:true,words:list.join(', '),note:note||(own_()?'':'Esta carpeta todavía está vacía.'+(out.length?' Esto es lo que hay sobre lo mismo en otras carpetas de '+root.name+'.':'')),empty:note||'Todavía no hay nada en esta carpeta ni documentos sobre lo mismo.',buttons:[...(up_?[chip('‹ '+up_.name,false,()=>folderSearch(up_.id))]:[]),chip('Todo '+d.name,true,()=>folderSearch(id)),...sub.map(x=>chip(x.name,false,()=>folderSearch(x.id))),chip('Abrir la carpeta',false,()=>go([...d.trail,{id,name:d.name}]))]});
   const mine=out.length,own_=()=>mine>0;
@@ -1388,7 +1460,7 @@ async function folderSearch(id){
 }
 const textIds=async(list,any=false)=>{
   const part=w=>'('+forms(w).map(x=>`fullText contains '${x.replace(/[\\']/g,'\\$&')}'`).join(' or ')+')';
-  return new Set((await query('('+list.map(part).join(any?' or ':' and ')+') and trashed=false',{max:1000})).map(f=>f.id));
+  return findIds('('+list.map(part).join(any?' or ':' and ')+') and trashed=false');
 };
 const subMenu=(g,at)=>[{i:'left',t:'Todos los grupos',f:()=>popup(topicMenu(at),at)},'-',{i:'search',t:'Buscar todo: '+g.t,f:()=>topic(g.id)},...g.sub.map(s=>({i:'search',t:s.t,f:()=>topic(g.id,s.id)})),'-',{i:'plus',t:'Crear subbúsqueda…',f:()=>editTopic(g)},{i:'edit',t:'Cambiar este grupo…',f:()=>editTopic(g,g)}];
 /* Añadir a mano: la marca se guarda en el propio archivo de Drive, sin tocar su contenido */
@@ -1547,7 +1619,7 @@ function sums(){
 function saveMoney(){try{localStorage[MK]=JSON.stringify(Object.fromEntries([...MONEY].filter(([,v])=>!v.e)))}catch(e){}}
 async function amounts(files){
   const n=seq;if(!navigator.onLine)return;
-  if(!moneyIds||Date.now()-moneyIds.t>6e5){const p=query("(fullText contains 'total' or fullText contains 'importe' or fullText contains 'factura' or fullText contains 'presupuesto') and trashed=false",{max:2000}).then(l=>new Set(l.map(f=>f.id)));moneyIds={t:Date.now(),p};p.catch(()=>{moneyIds=null})}
+  if(!moneyIds||Date.now()-moneyIds.t>6e5){const p=findIds("(fullText contains 'total' or fullText contains 'importe' or fullText contains 'factura' or fullText contains 'presupuesto') and trashed=false",5000);moneyIds={t:Date.now(),p};p.catch(()=>{moneyIds=null})}
   const ids=await moneyIds.p;if(n!=seq)return;
   moneyQ=files.filter(f=>ids.has(f.id)&&!isDir(f)&&f.mimeType!=LINK&&!/^(image|video|audio)\//.test(f.mimeType)&&!(+f.size>1e7)&&!moneyOf(f));sums();
   const work=async()=>{
@@ -1735,7 +1807,7 @@ function placer(dirs,to,label='Carpeta propuesta'){
     dest.replaceChildren(ic('folder'),el('span',{},el('small',{textContent:mine?'Se guardará en':label}),el('strong',{textContent:to.map(x=>x.name).join(' › ')})));
     swap.textContent=open?'Vale, en esta carpeta':'Elegir otra carpeta';nav.hidden=!open;if(!open)return;
     const row=(i,t,f)=>el('button',{type:'button',className:'cmd',onclick:f},ic(i),el('span',{textContent:t}));
-    const kids=dirs.filter(d=>d.trail.length==to.length&&d.trail[d.trail.length-1].id==to[to.length-1].id).sort((a,b)=>a.name.localeCompare(b.name,'es',{numeric:true}));
+    const kids=dirs.filter(d=>d.trail.length==to.length&&d.trail[d.trail.length-1].id==to[to.length-1].id).sort((a,b)=>ESN.compare(a.name,b.name));
     nav.replaceChildren(...(to.length>1?[row('up','Subir a '+(to[to.length-2].id?to[to.length-2]:root).name,()=>go(to[to.length-2].id?to.slice(0,-1):[root]))]:[]),...kids.map(d=>row('folder',d.name,()=>go([...to,{id:d.id,name:d.name}]))),...(kids.length?[]:[para('No hay más carpetas dentro.')]));
   }
   draw();return{items:[dest,swap,nav],get to(){return to},set:go,propose(t){if(!mine){to=t;draw()}}};

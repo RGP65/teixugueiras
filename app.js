@@ -519,7 +519,7 @@ function side(){
   }));
   if(root&&links.length+asides.length)s.append(el('h4',{textContent:'Otras carpetas'}),...links.map(f=>row('pin'+f.id,'folder',f.name,()=>go([OUT,{id:f.id,name:f.name}]))),...asides.map(f=>row('pin'+f.id,'folder',f.name,()=>go([root,{id:f.id,name:f.name}]))));
   $('q').placeholder=root&&scoped()?'Buscar en '+root.name:'Buscar en todas las carpetas';
-  s.append(el('h4',{textContent:'Herramientas rápidas'}),...(PC?[...TOOLS.slice(0,6).map(t=>row('',t.i,t.t,t.f)),row('','tidy','Todas las herramientas',tools)]:[row('','camera','Hacer foto',takePhoto),row('','video','Grabar vídeo',takeVideo)]));
+  s.append(el('h4',{textContent:'Herramientas rápidas'}),row('','camera',PC?'Añadir fotos':'Hacer foto',takePhoto),row('','video',PC?'Añadir vídeos':'Grabar vídeo',takeVideo));
   const q=me?.storageQuota;
   if(q){const p=q.limit?q.usage/q.limit:0,i=el('i');i.style.width=Math.min(100,p*100)+'%';if(p>.9)i.style.background='#e5695f';
     s.append(el('div',{id:'quota'},...(q.limit?[el('span',{className:'bar'},i)]:[]),el('small',{textContent:q.limit?`${size(q.usage)} de ${size(q.limit)} usados`:size(q.usage)+' usados'})));}
@@ -1675,7 +1675,7 @@ function chatSay(){
   for(const m of g){
     const ok=m.filter(p=>!KEYS_.test(p.t)&&!/^(Archivo enviado:|<?(documento|imagen|audio|video))/i.test(p.t)&&t(p)),a=ok.filter(p=>!p.x).sort((a,b)=>b.k-a.k)[0]||ok[0];if(!a)continue;
     const r=ASK.test(a.t)&&a.d?ok.slice(ok.indexOf(a)+1).find(p=>p.s!=a.s&&!ASK.test(p.t)):null;
-    const p=r||a;return[('WhatsApp. '+who(p.s)+': '+t(p)).replace(/([^.!?…])$/,'$1.')];
+    const p=r||a;return[(who(p.s).replace(/^./,c=>c.toUpperCase())+': '+t(p)).replace(/([^.!?…])$/,'$1.')];
   }
   return[];
 }
@@ -1778,7 +1778,7 @@ async function photoSave(files,at0,text0=''){
   const advise=()=>{const t=what.value.trim(),b=t?chatPlace(dirs,t,[]):[];hint.hidden=b.length<2||b[b.length-1].id==p.to[p.to.length-1].id;
     if(!hint.hidden){hint.replaceChildren(ic('folder'),el('span',{textContent:'Mejor en '+b.slice(1).map(x=>x.name).join(' › ')}));hint.onclick=()=>{p.set(b);hint.hidden=true}}};
   const row=el('div',{className:'shots'}),tally=el('p',{className:'muted'});
-  const again=el('div',{className:'again'},btn('Otra foto',takePhoto,true),btn('Otro vídeo',takeVideo,true));
+  const again=el('div',{className:'again'},btn(PC?'Más fotos':'Otra foto',takePhoto,true),btn(PC?'Más vídeos':'Otro vídeo',takeVideo,true));
   const tell=l=>{const v=l.filter(isVid).length,f=l.length-v;return[f&&count(f,'foto','fotos'),v&&count(v,'vídeo','vídeos')].filter(Boolean).join(' y ')};
   const add=l=>{for(const f of l){const url=URL.createObjectURL(f),s={f,url},v=isVid(f),b=el('button',{type:'button',title:v?'Quitar este vídeo':'Quitar esta foto',ariaLabel:v?'Quitar este vídeo':'Quitar esta foto',onclick:()=>{if(saving)return;list.splice(list.indexOf(s),1);URL.revokeObjectURL(url);b.remove();sum()}},v?el('video',{src:url+'#t=0.1',muted:true,playsInline:true,preload:'metadata'}):el('img',{src:url,alt:''}),...(v?[el('i',{textContent:'Vídeo'})]:[]),ic('close'));s.b=b;list.push(s);row.append(b)}sum()};
   const save=btn('Guardar aquí',async()=>{
@@ -1852,6 +1852,8 @@ function sayShort(f,said){
   while(out.length&&LINKS_.test(out[out.length-1]))out.pop();while(out.length&&LINKS_.test(out[0]))out.shift();
   return out.some(w=>/\p{L}{3}/u.test(w))&&!/^un documento de la/.test(out.join(' '))?out.join(' '):'';
 }
+// Para la voz: «un presupuesto», «una factura», «veintiún archivos», no «uno presupuesto»
+const sayCount=(n,one,many)=>{const f=/a$/.test(one)?'una':'un',d={2:'veinti',3:'treinta y ',4:'cuarenta y ',5:'cincuenta y ',6:'sesenta y ',7:'setenta y ',8:'ochenta y ',9:'noventa y '}[Math.floor(n/10)];return n==1?f+' '+one:n<100&&n%10==1&&d?(d+f).replace('veintiun','veinti'+(f=='un'?'ún':'un'))+' '+many:count(n,one,many)};
 const ownFiles=()=>shown.filter(f=>!(f.trail?.length>1&&WHATS.test(fold(f.trail[1].name))));
 function voiceSummary(){
   // El propio chat no cuenta como archivo: lo que dice se lee aparte
@@ -1861,7 +1863,7 @@ function voiceSummary(){
   let names=[...new Map((files.length?files:all).map(f=>sayShort(f,said)).filter(Boolean).map(n=>[fold(n),n])).values()];
   // «Factura» sobra si también se dice «Factura garaje»
   const inn=(a,b)=>a!=b&&fold(a).split(' ').every(w=>fold(b).split(' ').includes(w));names=names.filter(a=>!names.some(b=>inn(a,b))).slice(0,3);
-  out.push((files.length?count(files.length,'archivo','archivos'):count(dirs,'carpeta','carpetas'))+(names.length?': '+sayList(names):'')+'.');
+  out.push((files.length?sayCount(files.length,'archivo','archivos'):sayCount(dirs,'carpeta','carpetas'))+(names.length?': '+sayList(names):'')+'.');
   return out;
 }
 async function talk(){
@@ -1878,7 +1880,7 @@ async function talk(){
 /* «2 facturas, 500 euros»; si ya se había pedido «facturas», solo la cifra */
 function moneySay(){
   if(!money_)return'';const said=saidWords(),nm={factura:['factura','facturas'],presupuesto:['presupuesto','presupuestos']};
-  const p=Object.keys(nm).filter(k=>money_[k]).map(k=>{const c=euros(money_[k].t).replace(/,00(?=\s*€)/,'').replace(/\s*€/,' euros'),n=money_[k].n;return said.has(k)?(n>1?'Suman ':'')+c:count(n,...nm[k])+', '+c});
+  const p=Object.keys(nm).filter(k=>money_[k]).map(k=>{const c=euros(money_[k].t).replace(/,00(?=\s*€)/,'').replace(/\s*€/,' euros'),n=money_[k].n;return said.has(k)?(n>1?'Suman ':'')+c:sayCount(n,...nm[k])+', '+c});
   return p.length?(moneyQ.length+moneyRun?'De momento, ':'')+p.join('; ')+'.':'';
 }
 
@@ -2063,6 +2065,8 @@ let timer;$('q').oninput=()=>{clearTimeout(timer);timer=setTimeout(guard(()=>sea
 $('q').onkeydown=e=>{if(e.key!='Enter'||e.isComposing)return;clearTimeout(timer);if(!PC)$('q').blur();guard(()=>search())()};
 addEventListener('focus',()=>freshDirs(6e4).catch(()=>{}));
 $('type').onchange=repaint;$('year').onchange=repaint;
+// En el PC no hay cámara a mano: se eligen archivos, y pueden ser varios
+$('cam').multiple=$('vid').multiple=PC;
 $('cam').onchange=$('vid').onchange=guard(async e=>{const l=[...e.target.files];e.target.value='';await photoSave(l)});
 for(const id of['file','dir'])$(id).onchange=guard(async e=>{const l=fromInput(e);e.target.value='';await upload(l)});
 $('jobx').onclick=()=>{stop=true;$('jobt').textContent='Cancelando al acabar el archivo actual…'};

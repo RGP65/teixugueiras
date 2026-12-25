@@ -159,7 +159,7 @@ function session(){
   }
   return waiting.p;
 }
-function reset(){outside=[];asides=[];wide_=wideNext=false;base=null;links=[];dirs_=[];stack=[];tree=null;root=null;me=null;hist=[];pos=-1;clip=null;lastUndo=null;clearSel();side()}
+function reset(){veil=new Set();veilAt=0;veilJob=null;outside=[];asides=[];wide_=wideNext=false;base=null;links=[];dirs_=[];stack=[];tree=null;root=null;me=null;hist=[];pos=-1;clip=null;lastUndo=null;clearSel();side()}
 function login(other){
   if(!cfg.client)return settings();
   if(!window.google?.accounts){loadGoogle();throw Error('todavía no hay conexión con Google; prueba otra vez en unos segundos')}
@@ -181,6 +181,7 @@ async function start(){
   try{
     const[d,a]=await Promise.all([api(`${API}/${cfg.root||'root'}?fields=id,name,mimeType&supportsAllDrives=true`).then(r=>r.json()),about()]);
     if(d.mimeType!=FOLDER)throw Error('el enlace de Ajustes no es de una carpeta');
+    await setVeil();if(veiled(d))throw Error('esa carpeta no está disponible en la app. Cambia el enlace en Ajustes');
     me=a;cfg.email=a.user?.emailAddress;saveCfg();root={id:d.id,name:cfg.root?d.name:'Mi unidad'};stack=[root];
     base=null;links=[];dirs_=[];dirAt=0;
     if(!cfg.root){
@@ -210,7 +211,21 @@ const send=(url,method,body)=>api(url,{method,headers:{'Content-Type':'applicati
 const patch=(id,params,body)=>send(`${API}/${id}?`+new URLSearchParams({supportsAllDrives:true,...params}),'PATCH',body);
 const mkdir=async(name,parent)=>(await send(API+'?supportsAllDrives=true&fields=id,name,mimeType','POST',{name,mimeType:FOLDER,parents:[parent]})).json();
 
-async function query(q,{max=Infinity,tick,...more}={}){
+/* Carpetas vetadas: las que se llaman «backup…» no existen para la app, ni lo que hay dentro. Todas las listas de Drive pasan por query, y ahí se quitan */
+const SECRET=/^back[\s_-]*up/,isSecret=n=>SECRET.test(fold(n||'').trim());let veil=new Set(),veilAt=0,veilJob=null;
+const veiled=f=>veil.has(f.id)||veil.has(f.shortcutDetails?.targetId)||(f.parents||[]).some(p=>veil.has(p))||isDir(f)&&isSecret(f.name);
+function setVeil(){
+  if(veilJob)return veilJob;if(Date.now()-veilAt<6e4)return;
+  const job=veilJob=(async()=>{
+    const l=await rawQuery(`mimeType='${FOLDER}'`,{fields:'nextPageToken,files(id,name,parents)'}),kids=new Map(),ids=new Set,go=l.filter(f=>isSecret(f.name)).map(f=>f.id);
+    l.forEach(f=>(f.parents||[]).forEach(p=>kids.set(p,[...(kids.get(p)||[]),f.id])));
+    while(go.length){const i=go.pop();if(ids.has(i))continue;ids.add(i);go.push(...(kids.get(i)||[]))}
+    if(veilJob==job){veil=ids;veilAt=Date.now()}
+  })().finally(()=>{if(veilJob==job)veilJob=null});
+  return job;
+}
+async function query(q,opt){const[l]=await Promise.all([rawQuery(q,opt),setVeil()]);return l.filter(f=>!veiled(f))}
+async function rawQuery(q,{max=Infinity,tick,...more}={}){
   const out=[];let page='';
   do{
     const p=new URLSearchParams({q,fields:`nextPageToken,files(${FIELDS})`,pageSize:Math.min(1000,max),supportsAllDrives:true,includeItemsFromAllDrives:true,...more});
@@ -372,6 +387,7 @@ async function openItem(f){
 function target(f){
   if(f.mimeType!=LINK)return f;
   if(!f.shortcutDetails?.targetId)throw Error('este acceso directo no apunta a ningún archivo');
+  if(veiled(f))throw Error('ese acceso directo no está disponible en la app');
   return{...f,id:f.shortcutDetails.targetId,mimeType:f.shortcutDetails.targetMimeType,size:undefined};
 }
 const recent=()=>virtual('Recientes',async()=>scoped()?(await everything()).filter(f=>!isDir(f)).sort(SORT.date).slice(0,200):loose(await query(`trashed=false and mimeType!='${FOLDER}'`,{max:200,pageSize:200,orderBy:'modifiedTime desc'})),{mode:'recent'});
@@ -483,7 +499,7 @@ function counts(){
 
 /* ---------- Panel lateral ---------- */
 const PLACES=[['home','home','Mi unidad',()=>{online();return go([root])}],['recent','clock','Recientes',()=>recent()],['starred','star','Destacados',()=>starred()],['shared','users','Compartidos conmigo',()=>shared()],['trash','trash','Papelera',()=>bin()],['saved','offline','Guardados sin conexión',()=>{$('q').value='';return saved()}]];
-const pins=()=>(cfg.pins||[]).filter(p=>p.who==cfg.email);
+const pins=()=>(cfg.pins||[]).filter(p=>p.who==cfg.email&&!isSecret(p.name)&&!veil.has(p.id));
 function side(){
   const row=(k,icon,text,fn)=>{const b=el('button',{className:'go',title:text,onclick:guard(()=>{drawer(false);return fn()})},ic(icon),el('span',{textContent:text}));b.dataset.k=k;return b};
   const s=$('side'),mb=$('menubar');
@@ -491,7 +507,7 @@ function side(){
   $('places').replaceChildren(...PLACES.filter(p=>p[0]!='home'&&!(cfg.root&&p[0]=='shared')).map(p=>row(...p)),(()=>{const b=el('button',{className:'go',title:'Búsquedas por temas',onclick:()=>popup(topicMenu(b),b)},ic('search'),el('span',{textContent:'Búsquedas'}));b.setAttribute('aria-haspopup','true');return b})());
   s.replaceChildren(el('button',{id:'newb',className:'pri',onclick:e=>popup(newMenu(),e.currentTarget)},ic('plus'),'Nuevo'),mb);
   if(root&&pins().length)s.append(el('h4',{textContent:'Carpetas ancladas'}),...pins().map(p=>{
-    const b=row('pin'+p.id,'pin',p.name,async()=>{online();await openItem(await(await api(`${API}/${p.id}?fields=${FIELDS}&supportsAllDrives=true`)).json().then(f=>loose([f])[0]))});
+    const b=row('pin'+p.id,'pin',p.name,async()=>{online();await openItem(await(await api(`${API}/${p.id}?fields=${FIELDS}&supportsAllDrives=true`)).json().then(async f=>{await setVeil();if(veiled(f))throw Error('esa carpeta no está disponible en la app');return loose([f])[0]}))});
     b.oncontextmenu=e=>{e.preventDefault();popup([{i:'pin',t:'Quitar de ancladas',f:()=>pin(p)}],{x:e.clientX,y:e.clientY})};dropOn(b,p);return b;
   }));
   if(root&&links.length+asides.length)s.append(el('h4',{textContent:'Otras carpetas'}),...links.map(f=>row('pin'+f.id,'folder',f.name,()=>go([OUT,{id:f.id,name:f.name}]))),...asides.map(f=>row('pin'+f.id,'folder',f.name,()=>go([root,{id:f.id,name:f.name}]))));
@@ -989,7 +1005,7 @@ async function keep(files){
 }
 async function saved(){
   const q=$('q').value,n=begin('saved',saved);crumbs('Guardados sin conexión');loading();
-  const all=await store('readonly',s=>s.getAll());if(n!=seq)return;
+  const all=(await store('readonly',s=>s.getAll())).filter(x=>!(x.path||'').split(/[\/›]/).some(isSecret));if(n!=seq)return;
   paint(all.filter(x=>fold(x.name).includes(fold(q.trim()))),{
     empty:all.length?'Ningún guardado coincide.':'Aún no hay nada. Marca archivos o carpetas y pulsa «Sin conexión».',
     open:x=>view(x),
@@ -1080,7 +1096,7 @@ function naming(title,value,label,fn){
   online();const i=el('input',{value,ariaLabel:'Nombre'}),b=btn(label,async()=>{const n=i.value.trim();if(n)await fn(n)});b.className='pri';
   i.onkeydown=e=>{if(e.key=='Enter'){e.preventDefault();b.click()}};dialog(title,[i,b]);i.focus();const d=value.lastIndexOf('.');i.setSelectionRange(0,d>0?d:value.length);
 }
-const newFolder=()=>naming('Nueva carpeta en «'+(here()?.name||'')+'»','Carpeta nueva','Crear',async n=>{await mkdir(n,here().id);tree=null;await show()});
+const newFolder=()=>naming('Nueva carpeta en «'+(here()?.name||'')+'»','Carpeta nueva','Crear',async n=>{if(isSecret(n))throw Error('las carpetas que empiezan por «backup» no se ven en la app; elige otro nombre');await mkdir(n,here().id);tree=null;await show()});
 const newText=()=>naming('Nuevo archivo de texto','Notas.txt','Crear y escribir',async n=>{
   if(!extOf(n))n+='.txt';const f=await sendFile(new File([''],n,{type:'text/plain',lastModified:Date.now()}),here().id,null,()=>{});tree=null;await show();
   const x=shown.find(s=>s.id==f.id);if(x)await view(x,true);

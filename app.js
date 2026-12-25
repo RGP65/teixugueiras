@@ -705,6 +705,11 @@ async function grab(f0,signal,tick){
   if(blob.size<4e7){seen.set(key,x);if(seen.size>8)seen.delete(seen.keys().next().value)}
   return x;
 }
+/* Visor de Google dentro de la app: vale para lo que el navegador no sabe mostrar (en Android, tampoco los PDF).
+   No se usa un enlace a Google porque en Android abre sus aplicaciones, que preguntan siempre por la cuenta. */
+const OLD=/^(doc|dot|rtf|odt|ott|ods|ots|odp|xls|xlt|ppt|pps|pot)$/;
+const byGoogle=f=>{if(f.blob||!navigator.onLine)return false;const t=target(f),g=gtype(t);return g?!!EXPORT[g]&&!PC:+t.size>BIG||OLD.test(extOf(t.name||f.name))||!PC&&(look(f)=='pdf'||t.mimeType=='application/pdf')};
+const frame=f=>{const u=new URL(`https://drive.google.com/file/d/${target(f).id}/preview`);if(cfg.email)u.searchParams.set('authuser',cfg.email);return el('iframe',{title:f.name,src:u.href,allow:'autoplay; fullscreen',allowFullscreen:true})};
 async function view(f,edit){
   const list=shown.includes(f)?shown.filter(s=>mimeOf(s)&&mimeOf(s)!=FOLDER):[f];
   V={list,i:list.indexOf(f),urls:[]};if(!$('viewer').open){$('viewer').showModal();$('viewer').append($('low'))}
@@ -732,6 +737,12 @@ async function showItem(edit){
   try{
     const t=f.blob?f:target(f),g=f.blob?'':gtype(t);
     if(g&&!EXPORT[g])return put(centre(ic(LOOK[k][0]),el('p',{textContent:'Este documento solo se puede abrir en Google Drive.'}),driveLink(f)));
+    if(byGoogle(f)){
+      put(frame(f));
+      // Aparte se descarga, para poder guardarlo o compartirlo
+      if(!(+t.size>3e7))grab(f,signal).then(x=>{if(mine()){v.x=x;head(f)}}).catch(()=>{});
+      return;
+    }
     if(!f.blob&&+t.size>BIG)return put(centre(ic(LOOK[k][0]),el('p',{textContent:'Ocupa '+size(t.size)+'. Es demasiado grande para la vista previa.'}),el('button',{textContent:'Descargar',onclick:guard(()=>saveAs(f))}),driveLink(f)));
     const x=await grab(f,signal,(a,b)=>{if(b)bar.value=a/b});if(!mine())return;v.x=x;
     const e=await render(x,f);if(!mine())return;put(...[e].flat());head(f);
@@ -790,6 +801,7 @@ async function render(x,f){
     picturePane(im);return im;
   }
   if(k=='video'||k=='audio')return el(k,{controls:true,autoplay:true,src:urlOf(b)});
+  if(k=='pdf'&&!PC)return centre(ic('pdf'),el('p',{textContent:'Sin conexión, este PDF se abre con el lector de la tablet o del móvil.'}),el('button',{className:'pri',textContent:'Abrir',onclick:()=>saveBlob(b,x.name)}));
   if(k=='pdf')return el('iframe',{title:x.name,src:urlOf(new Blob([b],{type:'application/pdf'}))});
   if(e=='csv'||e=='tsv')return csvView(decode(await b.arrayBuffer()),e);
   if(k=='text'||k=='code'){

@@ -51,6 +51,7 @@ const P={
   sound:'<path d="M4 10v4h4l5 4V6l-5 4zM16.500 9a4 4 0 0 1 0 6M19 6.500a8 8 0 0 1 0 11"/>',
   check:'<path d="m5 12.500 4.500 4.500L19 7.500"/>',
   power:'<path d="M12 3v9M6.500 6.800a8 8 0 1 0 11 0"/>',
+  speed:'<path d="M4 17a8.500 8.500 0 1 1 16 0"/><path d="m12 15 4-5"/>',
   camera:'<path d="M4 8h3.500L9 5.500h6L16.500 8H20v11H4z"/><circle cx="12" cy="13" r="3.500"/>',
   mic:'<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.500 11a6.500 6.500 0 0 0 13 0M12 17.500V21M9 21h6"/>',
   search:'<circle cx="11" cy="11" r="6.500"/><path d="m16 16 4 4"/>',grid:'<rect x="4" y="4" width="6.500" height="6.500" rx="1"/><rect x="13.500" y="4" width="6.500" height="6.500" rx="1"/><rect x="4" y="13.500" width="6.500" height="6.500" rx="1"/><rect x="13.500" y="13.500" width="6.500" height="6.500" rx="1"/>',list:'<path d="M9 6h11M9 12h11M9 18h11M4 6h.1M4 12h.1M4 18h.1"/>',
@@ -1660,21 +1661,23 @@ function chatBox(){
     ...(c.bad.length&&(c.open||!l.length)?[el('p',{className:'muted',textContent:'No se ha podido leer: '+c.bad.join(', ')})]:[]));
   if(TTS&&l.length&&!$('talk'))boxes_().before(talkBtn());
 }
-/* Lo mismo, para leerlo en voz alta: dos conversaciones, cada una con quién pregunta y quién responde, en pocas palabras y sin teléfonos, claves ni enlaces */
+/* Lo mismo, para leerlo en voz alta: solo lo más reciente, en una frase (si es una pregunta con respuesta, la respuesta), sin teléfonos, claves ni enlaces */
 function chatSay(){
-  const l=chatList(),g=chatGroups(l);if(!l.length)return[];const c=chat_;
+  const l=chatList(),g=chatGroups(l);if(!l.length)return[];const c=chat_,said=saidWords();
   const who=s=>{s=s.replace(/\(.*?\)/g,'').trim();return/^(t[uú]|you)$/i.test(s)?'tú':s.replace(/\D/g,'').length>6||!s?'un vecino':s.split(/\s+/)[0]};
+  const brief=(r,n)=>{if(r.length<=n)return r;const i=Math.max(...[', ','; ',': '].map(x=>r.lastIndexOf(x,n)));return i>n*.4?r.slice(0,i):cut_(r,n)};
   const t=p=>{
     const s=p.t.replace(/https?:\S+/g,'').replace(/\+?\d[\d ]{8,}\d/g,'un teléfono').replace(/\s*€/g,' euros').replace(/\p{Extended_Pictographic}/gu,'').replace(/^\d+[.)]\s/,'').replace(/\s+/g,' ').trim(),q=s.match(/.+?(?:[.!?…]+(?=\s|$)|$)/g)?.map(x=>x.trim()).filter(Boolean)||[];
-    let i=q.findIndex(x=>c.hits.some(h=>h(x)));if(i<0)i=Math.max(0,q.findIndex(x=>ASK.test(x)));let r=q[i]||'';if(r.length<60&&q[i+1])r+=' '+q[i+1];return cut_(r,p.d?120:190).replace(/…$/,'').replace(/[\s(]+$/,'').replace(/([\s,]+(de|del|la|las|el|los|y|e|o|en|a|al|un|una|por|para|con|sin|que|se|es|muy|no|lo|\d+))+$/i,'')};
-  const out=[`En WhatsApp, ${g.length>1?count(g.length,'conversación','conversaciones'):count(l.length,'comentario','comentarios')} sobre esto.`];
-  g.slice(0,2).forEach((m,k)=>{
-    // Primero lo encontrado; después, las preguntas y sus respuestas, hasta cuatro y en su orden
-    const ok=m.filter(p=>!KEYS_.test(p.t)&&!/^(Archivo enviado:|<?(documento|imagen|audio|video))/i.test(p.t)&&t(p)),pick=new Set([...ok.filter(p=>!p.x).sort((a,b)=>b.k-a.k).slice(0,2),...ok.filter(p=>p.x&&ASK.test(p.t)).slice(0,1),...ok.filter(p=>p.x&&!ASK.test(p.t))].slice(0,k?2:3));let prev=null;
-    const say=ok.filter(p=>pick.has(p)).map(p=>{const w=who(p.s),me=w=='tú',ask=ASK.test(p.t),ans=!ask&&prev&&ASK.test(prev.t)&&prev.s!=p.s&&p.d,v=!p.d?'':ask?(me?' preguntas':' pregunta'):ans?(me?' respondes':' responde'):(me?' dices':' dice'),r=(prev?.s==p.s?'':w+v+': ')+t(p);prev=p;return r.replace(/([^.!?…])$/,'$1.')});
-    if(say.length)out.push((m[0].d?sayDay(m[0].d)+', ':'')+say.join(' '));
-  });
-  if(g.length>2)out.push('El resto, en pantalla.');return out;
+    let i=q.findIndex(x=>c.hits.some(h=>h(x)));if(i<0)i=Math.max(0,q.findIndex(x=>ASK.test(x)));let r=q[i]||'';
+    // «Extintores: consiguió la oferta…» → «consiguió la oferta…»
+    r=r.replace(/^([^:.,]{3,40}):\s*/,(a,b)=>{const k=keyWords(b);return k.length&&k.every(x=>said.has(x))?'':a});
+    if(r.length<25&&q[i+1])r+=' '+q[i+1];return brief(r,100).replace(/…$/,'').replace(/[\s(,;:]+$/,'').replace(/([\s,]+(de|del|la|las|el|los|y|e|o|en|a|al|un|una|por|para|con|sin|que|se|es|muy|no|lo))+$/i,'')};
+  for(const m of g){
+    const ok=m.filter(p=>!KEYS_.test(p.t)&&!/^(Archivo enviado:|<?(documento|imagen|audio|video))/i.test(p.t)&&t(p)),a=ok.filter(p=>!p.x).sort((a,b)=>b.k-a.k)[0]||ok[0];if(!a)continue;
+    const r=ASK.test(a.t)&&a.d?ok.slice(ok.indexOf(a)+1).find(p=>p.s!=a.s&&!ASK.test(p.t)):null;
+    const p=r||a;return[('WhatsApp. '+who(p.s)+': '+t(p)).replace(/([^.!?…])$/,'$1.')];
+  }
+  return[];
 }
 
 /* ---------- Guardar comentarios del grupo como fichero de texto ---------- */
@@ -1810,10 +1813,15 @@ const voices=()=>TTS?TTS.getVoices().filter(v=>/^es([-_]|$)/i.test(v.lang)).sort
 if(TTS){TTS.getVoices();addEventListener('pagehide',()=>TTS.cancel())}
 const talkFace=()=>{const b=$('talk');if(b)b.replaceChildren(ic(talking?'close':'sound'),talking?'Parar la voz':'Escuchar resumen')};
 const hush=()=>{talking=0;TTS?.cancel();talkFace()};
-const talkBtn=()=>{const b=el('button',{id:'talk',onclick:()=>talking?hush():guard(talk)()});queueMicrotask(talkFace);return b};
-function utter(t){return new Promise(ok=>{
-  const u=utter.now=new SpeechSynthesisUtterance(t),v=voices().find(v=>v.name==cfg.voz)||voices()[0],end=()=>{clearTimeout(w);ok()},w=setTimeout(end,6000+t.length*160);
-  u.lang=(v?.lang||'es-ES').replace('_','-');if(v)u.voice=v;u.onend=end;u.onerror=e=>{if(!['canceled','interrupted'].includes(e.error)){hush();toast('No se ha podido leer el resumen en voz alta.')}end()};TTS.speak(u)})}
+/* Velocidad de la voz: se cambia con su botón, también mientras habla (repite la frase a la nueva velocidad) */
+const RATES=[1,1.25,1.5,1.75,2],rate_=()=>RATES.includes(cfg.vel)?cfg.vel:1,rateText=r=>(r+'').replace('.',',')+'×';
+const rateFace=()=>{const b=$('rate');if(b){b.replaceChildren(ic('speed'),rateText(rate_()));b.title=b.ariaLabel='Velocidad de la voz: '+rateText(rate_())+'. Pulsa para cambiarla'}};
+function setRate(r){cfg.vel=r;saveCfg();rateFace();if(talking&&utter.now){utter.again=true;TTS.cancel()}}
+const talkBtn=()=>{const b=el('button',{id:'talk',onclick:()=>talking?hush():guard(talk)()}),v=el('button',{id:'rate',onclick:()=>setRate(RATES[(RATES.indexOf(rate_())+1)%RATES.length])}),f=document.createDocumentFragment();f.append(b,v);queueMicrotask(()=>{talkFace();rateFace()});return f};
+async function utter(t){const id=talking;do{utter.again=false;await utter1(t);if(utter.again)await sleep(120)}while(utter.again&&talking==id)}
+function utter1(t){return new Promise(ok=>{
+  const u=utter.now=new SpeechSynthesisUtterance(t),v=voices().find(v=>v.name==cfg.voz)||voices()[0],end=()=>{clearTimeout(w);if(utter.now==u)utter.now=null;ok()},w=setTimeout(end,6000+t.length*160);
+  u.lang=(v?.lang||'es-ES').replace('_','-');if(v)u.voice=v;u.rate=rate_();u.onend=end;u.onerror=e=>{if(!['canceled','interrupted'].includes(e.error)){hush();toast('No se ha podido leer el resumen en voz alta.')}end()};TTS.speak(u)})}
 // Para la voz, el nombre del archivo se queda en lo que distingue: sin extensión, fechas, códigos, versiones ni el nombre de la comunidad, y en cinco palabras como mucho
 const clear_=f=>/[a-záéíóúüñ]{4}/i.test(f.name.replace(/\.[a-z0-9]{2,5}$/i,'').replace(/[_\-.]+/g,' ').replace(/\S*\d{5,}\S*/g,' ').replace(/\b(scan|whatsapp|image|imagen|document|documento)\b/gi,' '));
 const LINKS_=/^(de|del|la|las|el|los|y|e|o|en|a|al|un|una|por|para|con|sin|que|se)$/i;
@@ -1832,34 +1840,46 @@ const sayList=l=>l.length>1?l.slice(0,-1).join(', ')+' y '+l[l.length-1]:l[0];
 // Fecha breve: el mes si es de este año y, si no, solo el año
 const sayDate=f=>{if(!f.modifiedTime)return'';const d=new Date(f.modifiedTime),n=new Date();return d.getFullYear()==n.getFullYear()?d.toLocaleDateString('es',{month:'long'}):d.getFullYear()+''};
 const sayDay=t=>{const d=new Date(t),n=new Date(),k=Math.round((new Date(n.getFullYear(),n.getMonth(),n.getDate())-new Date(d.getFullYear(),d.getMonth(),d.getDate()))/864e5);return k==0?'Hoy':k==1?'Ayer':d.getFullYear()==n.getFullYear()?'El '+d.toLocaleDateString('es',{day:'numeric',month:'long'}):'En '+d.toLocaleDateString('es',{month:'long',year:'numeric'})};
+/* Lo hablado va lo más corto posible: sin repetir lo que se ha pedido, ni fechas, ni carpetas, ni avisos que ya están en pantalla */
+const saidWords=()=>new Set(keyWords(chatWhat()+' '+$('q').value).filter(w=>w.length>2));
+function sayShort(f,said){
+  if(!isDir(f)&&!clear_(f)||/^whats\s*app\b/i.test(f.name))return'';
+  const out=[];let k=0,gap=false;
+  for(const w of sayName(f).split(' ')){
+    if(keyWords(w).some(x=>said.has(x))){while(out.length&&LINKS_.test(out[out.length-1]))out.pop();gap=true;continue}
+    if(gap&&LINKS_.test(w))continue;gap=false;if(!LINKS_.test(w)&&++k>3)break;out.push(w);
+  }
+  while(out.length&&LINKS_.test(out[out.length-1]))out.pop();while(out.length&&LINKS_.test(out[0]))out.shift();
+  return out.some(w=>/\p{L}{3}/u.test(w))&&!/^un documento de la/.test(out.join(' '))?out.join(' '):'';
+}
+const ownFiles=()=>shown.filter(f=>!(f.trail?.length>1&&WHATS.test(fold(f.trail[1].name))));
 function voiceSummary(){
-  const files=shown.filter(f=>!isDir(f)),dirs=shown.length-files.length,y=$('year').hidden?'':$('year').value,what=$('where').textContent.replace(/[«»]/g,'').replace(/\s*›\s*/g,', ')+(y?', '+y:''),out=[];
-  if(!shown.length)return[what+(chatList().length?': ningún archivo.':': no he encontrado nada.')];
-  out.push(`${what}: ${sayList([...(files.length?[count(files.length,'archivo','archivos')]:[]),...(dirs?[count(dirs,'carpeta','carpetas')]:[])])}.`);
-  if(lastPaint[1].note)out.push(lastPaint[1].note);
-  if(!files.length)return[...out,sayList(shown.slice(0,5).map(sayName))+(dirs>5?', y más en pantalla':'')+'.'];
-  // Los que se quedan con el mismo nombre corto se dicen una sola vez
-  const seen=new Map();files.filter(clear_).concat(files.filter(f=>!clear_(f))).forEach(f=>{const n=sayName(f),k=fold(n);seen.has(k)?seen.get(k).l.push(f):seen.set(k,{n,l:[f]})});
-  const top=[...seen.values()].slice(0,4),l=top.flatMap(t=>t.l),one=g=>{const s=new Set(l.map(g));return s.size==1?[...s][0]:null};
-  const at=f=>f.trail?.length>1?sayName({name:f.trail[f.trail.length-1].name,mimeType:FOLDER}):'',place=one(at),date=one(sayDate);
-  out.push((files.length>l.length?'Los primeros: ':'')+sayList(top.map(t=>t.n+(t.l.length>1?', '+t.l.length+' archivos':'')+(place===null&&at(t.l[0])?', en '+at(t.l[0]):'')+(date===null&&sayDate(t.l[0])?', de '+sayDate(t.l[0]):''))).replace(/^./,c=>c.toUpperCase())+'.');
-  const all=[place&&'en '+place,date&&'de '+date].filter(Boolean).join(' y ');if(all)out.push((l.length>1?'Todos ':'Está ')+(l.length>1?all:all.replace(/^de /,'fechado en '))+'.');
-  if(files.length>l.length)out.push(count(files.length-l.length,'más','más')+' en pantalla.');
+  // El propio chat no cuenta como archivo: lo que dice se lee aparte
+  const own=ownFiles(),all=own.length||chatList().length?own:shown,files=all.filter(f=>!isDir(f)),dirs=all.length-files.length,said=saidWords(),note=lastPaint[1].note||'',out=[];
+  if(!all.length)return chatList().length?[]:['No hay nada.'];
+  if(/^Ningún documento tiene todas/.test(note))out.push('Coincide solo en parte.');else if(/^No se ha podido/.test(note))out.push('No he podido mirar dentro de los documentos.');
+  let names=[...new Map((files.length?files:all).map(f=>sayShort(f,said)).filter(Boolean).map(n=>[fold(n),n])).values()];
+  // «Factura» sobra si también se dice «Factura garaje»
+  const inn=(a,b)=>a!=b&&fold(a).split(' ').every(w=>fold(b).split(' ').includes(w));names=names.filter(a=>!names.some(b=>inn(a,b))).slice(0,3);
+  out.push((files.length?count(files.length,'archivo','archivos'):count(dirs,'carpeta','carpetas'))+(names.length?': '+sayList(names):'')+'.');
   return out;
 }
 async function talk(){
   if(!TTS)throw Error('este navegador no puede leer en voz alta');
   hush();const id=talking=++talkN;talkFace();
+  if(!ownFiles().length){await chat_?.wait;if(talking!=id)return}
   for(const s of voiceSummary()){await utter(s);if(talking!=id)return}
   await chat_?.wait;if(talking!=id)return;for(const s of chatSay()){await utter(s);if(talking!=id)return}
   // Los importes tardan más en leerse: se dicen al final
   await moneyWait;for(let i=0;i<20&&talking==id&&moneyQ.length+moneyRun;i++)await sleep(1000);
-  if(talking!=id)return;
-  if(money_){
-    const nm={factura:['factura','facturas'],presupuesto:['presupuesto','presupuestos']},p=Object.keys(nm).filter(k=>money_[k]).map(k=>count(money_[k].n,...nm[k])+(money_[k].n>1?' que suman ':' de ')+euros(money_[k].t).replace(/\s*€/,' euros'));
-    if(p.length)await utter((moneyQ.length+moneyRun?'De momento, he':'He')+' leído '+sayList(p)+'. Comprueba los importes antes de usarlos.');
-  }
+  if(talking!=id)return;const m=moneySay();if(m)await utter(m);
   if(talking==id)hush();
+}
+/* «2 facturas, 500 euros»; si ya se había pedido «facturas», solo la cifra */
+function moneySay(){
+  if(!money_)return'';const said=saidWords(),nm={factura:['factura','facturas'],presupuesto:['presupuesto','presupuestos']};
+  const p=Object.keys(nm).filter(k=>money_[k]).map(k=>{const c=euros(money_[k].t).replace(/,00(?=\s*€)/,'').replace(/\s*€/,' euros'),n=money_[k].n;return said.has(k)?(n>1?'Suman ':'')+c:count(n,...nm[k])+', '+c});
+  return p.length?(moneyQ.length+moneyRun?'De momento, ':'')+p.join('; ')+'.':'';
 }
 
 /* ---------- Búsqueda por voz ---------- */
@@ -1956,7 +1976,8 @@ async function voice(){
   const wipe=el('button',{type:'button',disabled:true,textContent:'Borrar',onclick:()=>{said='';listen()}});
   const out_=el("select",{onchange:()=>{cfg.voz=out_.value;saveCfg()}}),fill=()=>{const l=voices();out_.replaceChildren(new Option("No leer nada","off"),...(l.length?[]:[new Option("Voz del dispositivo","")]),...l.map(v=>new Option(v.name.replace(/ - Spanish.*/,"")+(v.localService?"":" (por internet)"),v.name)));out_.value=cfg.voz=="off"?"off":(l.find(v=>v.name==cfg.voz)||l[0])?.name||""};fill();if(TTS)TTS.onvoiceschanged=()=>{if(out_.isConnected)fill()};
   pick_.onchange=()=>{cfg.mic=pick_.value;saveCfg();release();listen()};
-  dialog('Búsqueda por voz',[dot,DROID?null:el('span',{className:'bar',title:'Nivel de sonido'},bar),big,hint,el('div',{className:'vbtn'},wipe,again,send),para('Habla sin prisa: no se busca nada hasta que pulses Buscar.'),DROID?null:el('label',{},'Micrófono',pick_),...(TTS?[el('label',{},'Voz que lee el resumen al terminar',out_)]:[]),para('Prueba con «goteras», «garajes de 2024» o «presupuesto ascensor». El navegador envía el audio a su servicio de voz (en Chrome, el de Google) para convertirlo en texto.')],'Cancelar');
+  const vel_=el('select',{onchange:()=>setRate(+vel_.value)},...RATES.map(r=>new Option(r==1?'Normal':rateText(r),r)));vel_.value=rate_();
+  dialog('Búsqueda por voz',[dot,DROID?null:el('span',{className:'bar',title:'Nivel de sonido'},bar),big,hint,el('div',{className:'vbtn'},wipe,again,send),para('Habla sin prisa: no se busca nada hasta que pulses Buscar.'),DROID?null:el('label',{},'Micrófono',pick_),...(TTS?[el('label',{},'Voz que lee el resumen al terminar',out_),el('label',{},'Velocidad de la voz',vel_)]:[]),para('Prueba con «goteras», «garajes de 2024» o «presupuesto ascensor». El navegador envía el audio a su servicio de voz (en Chrome, el de Google) para convertirlo en texto.')],'Cancelar');
   $('dlg').addEventListener('close',()=>{off=true;quiet_();release()},{once:true});await listen();
 }
 

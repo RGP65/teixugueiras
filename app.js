@@ -519,7 +519,7 @@ function side(){
   }));
   if(root&&links.length+asides.length)s.append(el('h4',{textContent:'Otras carpetas'}),...links.map(f=>row('pin'+f.id,'folder',f.name,()=>go([OUT,{id:f.id,name:f.name}]))),...asides.map(f=>row('pin'+f.id,'folder',f.name,()=>go([root,{id:f.id,name:f.name}]))));
   $('q').placeholder=root&&scoped()?'Buscar en '+root.name:'Buscar en todas las carpetas';
-  s.append(el('h4',{textContent:'Herramientas rápidas'}),row('','camera',PC?'Añadir fotos':'Hacer foto',takePhoto),row('','video',PC?'Añadir vídeos':'Grabar vídeo',takeVideo));
+  if(hasCam)s.append(el('h4',{textContent:'Herramientas rápidas'}),row('','camera','Hacer foto',takePhoto),row('','video','Grabar vídeo',takeVideo));
   const q=me?.storageQuota;
   if(q){const p=q.limit?q.usage/q.limit:0,i=el('i');i.style.width=Math.min(100,p*100)+'%';if(p>.9)i.style.background='#e5695f';
     s.append(el('div',{id:'quota'},...(q.limit?[el('span',{className:'bar'},i)]:[]),el('small',{textContent:q.limit?`${size(q.usage)} de ${size(q.limit)} usados`:size(q.usage)+' usados'})));}
@@ -708,7 +708,7 @@ async function grab(f0,signal,tick){
 /* Visor de Google dentro de la app: vale para lo que el navegador no sabe mostrar (en Android, tampoco los PDF).
    No se usa un enlace a Google porque en Android abre sus aplicaciones, que preguntan siempre por la cuenta. */
 const OLD=/^(doc|dot|rtf|odt|ott|ods|ots|odp|xls|xlt|ppt|pps|pot)$/;
-const byGoogle=f=>{if(f.blob||!navigator.onLine)return false;const t=target(f),g=gtype(t);return g?!!EXPORT[g]&&!PC:+t.size>BIG||OLD.test(extOf(t.name||f.name))||!PC&&(look(f)=='pdf'||t.mimeType=='application/pdf')};
+const byGoogle=f=>{if(f.blob||!navigator.onLine)return false;const t=target(f),g=gtype(t);return g?!!EXPORT[g]&&(!PC||g=='spreadsheet'):+t.size>BIG||OLD.test(extOf(t.name||f.name))||!PC&&(look(f)=='pdf'||t.mimeType=='application/pdf')};
 const frame=f=>{const u=new URL(`https://drive.google.com/file/d/${target(f).id}/preview`);if(cfg.email)u.searchParams.set('authuser',cfg.email);return el('iframe',{title:f.name,src:u.href,allow:'autoplay; fullscreen',allowFullscreen:true})};
 async function view(f,edit){
   const list=shown.includes(f)?shown.filter(s=>mimeOf(s)&&mimeOf(s)!=FOLDER):[f];
@@ -1769,7 +1769,59 @@ async function chatSave(){
 }
 
 /* ---------- Hacer fotos o vídeos y guardarlos en su carpeta ---------- */
-const takePhoto=()=>{online();$('cam').click()},takeVideo=()=>{online();$('vid').click()};
+/* En el móvil y la tablet se abre su cámara. En el PC, una ventana propia con la cámara del ordenador; si no hay cámara, los botones no salen (hasCam) */
+let hasCam=!PC;
+const takePhoto=()=>shoot(false),takeVideo=()=>shoot(true);
+async function lookCam(){const l=await navigator.mediaDevices?.enumerateDevices().catch(()=>[])||[],on=l.some(x=>x.kind=='videoinput');if(on!=hasCam){hasCam=on;side()}}
+if(PC){lookCam();navigator.mediaDevices?.addEventListener('devicechange',lookCam)}
+async function shoot(video){
+  online();if(!PC)return $(video?'vid':'cam').click();if($('shoot'))return;
+  let st=null,rec=null,shut=false,clock=0;
+  const eye=el('video',{muted:true,autoplay:true,playsInline:true,hidden:true}),say=el('p',{className:'muted',role:'status',textContent:'Abriendo la cámara… Si el navegador pide permiso, pulsa Permitir.'});
+  const go=el('button',{type:'button',className:'pri',textContent:video?'Empezar a grabar':'Hacer foto',disabled:true}),cams=el('select',{ariaLabel:'Cámara',hidden:true});
+  const no=el('button',{type:'button',textContent:'Cancelar',onclick:()=>bye()});
+  const d=el('dialog',{id:'shoot',ariaLabel:video?'Grabar vídeo':'Hacer foto'},el('h3',{textContent:video?'Grabar vídeo':'Hacer foto'}),eye,cams,say,go,no);
+  const free=()=>{st?.getTracks().forEach(t=>{t.onended=null;t.stop()});st=null};
+  const keep=f=>{bye();return guard(photoSave)([f])};
+  const recording=()=>rec?.state=='recording';
+  d.onkeydown=e=>e.stopPropagation();
+  // Escape mientras graba: se para y se conserva lo grabado
+  d.addEventListener('cancel',e=>{if(recording()){e.preventDefault();rec.stop()}});
+  // Se retira en el acto: el aviso «close» llega tarde y un segundo clic rápido se perdería
+  const bye=()=>{if(shut)return;shut=true;clearInterval(clock);if(recording()){rec.onstop=null;rec.stop()}free();d.close();d.remove()};d.addEventListener('close',bye);
+  const start=async id=>{
+    free();go.disabled=true;const v={width:{ideal:1920},height:{ideal:1080},...(id?{deviceId:{exact:id}}:{})};let mute=false,s;
+    try{
+      if(!navigator.mediaDevices?.getUserMedia)throw Object.assign(Error(),{name:'NotFoundError'});
+      try{s=await navigator.mediaDevices.getUserMedia({video:v,audio:video})}
+      catch(e){if(!video)throw e;s=await navigator.mediaDevices.getUserMedia({video:v});mute=true}
+    }catch(e){
+      if(shut)return;eye.hidden=true;
+      say.textContent=e.name=='NotFoundError'?'Este ordenador no tiene cámara, o no está enchufada. Conecta una y vuelve a intentarlo.':e.name=='NotAllowedError'?'El navegador no tiene permiso para usar la cámara. Dáselo en el icono que hay junto a la dirección.':'No se pudo abrir la cámara; quizá la esté usando otro programa. Ciérralo y vuelve a intentarlo.';
+      go.textContent='Volver a intentarlo';go.disabled=false;go.onclick=()=>start();return;
+    }
+    if(shut)return s.getTracks().forEach(t=>t.stop());
+    st=s;eye.srcObject=s;eye.hidden=false;await eye.play().catch(()=>{});if(shut)return;
+    say.textContent=mute?'No hay micrófono: el vídeo se grabará sin sonido.':'';go.textContent=video?'Empezar a grabar':'Hacer foto';go.disabled=false;go.onclick=guard(video?film:snap);
+    s.getVideoTracks()[0].onended=()=>{if(recording())rec.stop();else start()};
+    const l=(await navigator.mediaDevices.enumerateDevices()).filter(x=>x.kind=='videoinput'),on=s.getVideoTracks()[0].getSettings().deviceId;
+    cams.replaceChildren(...l.map((x,i)=>new Option(x.label||'Cámara '+(i+1),x.deviceId,false,x.deviceId==on)));cams.hidden=l.length<2;cams.onchange=()=>start(cams.value);
+  };
+  const snap=async()=>{
+    const c=el('canvas',{width:eye.videoWidth,height:eye.videoHeight});c.getContext('2d').drawImage(eye,0,0);
+    const b=await new Promise(r=>c.toBlob(r,'image/jpeg',.92));if(!b)throw Error('la cámara no ha dado imagen');
+    if(!shut)await keep(new File([b],'foto.jpg',{type:'image/jpeg',lastModified:Date.now()}));
+  };
+  const film=()=>{
+    const type=['video/mp4;codecs=avc1.640028,mp4a.40.2','video/mp4','video/webm'].find(t=>MediaRecorder.isTypeSupported(t))||'',parts=[],t0=Date.now();
+    rec=new MediaRecorder(st,type?{mimeType:type}:{});
+    rec.ondataavailable=e=>{if(e.data.size)parts.push(e.data)};
+    rec.onstop=()=>{const t=(rec.mimeType||type||'video/webm').split(';')[0];if(!parts.length){bye();return toast('No se ha grabado nada')}keep(new File([new Blob(parts,{type:t})],t=='video/mp4'?'video.mp4':'video.webm',{type:t,lastModified:Date.now()}))};
+    rec.start(1000);const tell=()=>{const n=Math.floor((Date.now()-t0)/1000);say.textContent='● Grabando '+Math.floor(n/60)+':'+String(n%60).padStart(2,'0')};tell();clock=setInterval(tell,500);
+    cams.hidden=true;go.textContent='Parar y guardar';go.onclick=()=>{if(recording())rec.stop()};no.textContent='Cancelar sin guardar';
+  };
+  document.body.append(d);d.showModal();await start();
+}
 const isVid=f=>/^video\//.test(f.type)||/\.(mp4|3gp|webm|mkv|mov)$/i.test(f.name);
 /* La carpeta que se está viendo o, si hay una sola carpeta marcada, esa */
 function lookingAt(){
@@ -1790,7 +1842,7 @@ async function photoSave(files,at0,text0=''){
   const advise=()=>{const t=what.value.trim(),b=t?chatPlace(dirs,t,[]):[];hint.hidden=b.length<2||b[b.length-1].id==p.to[p.to.length-1].id;
     if(!hint.hidden){hint.replaceChildren(ic('folder'),el('span',{textContent:'Mejor en '+b.slice(1).map(x=>x.name).join(' › ')}));hint.onclick=()=>{p.set(b);hint.hidden=true}}};
   const row=el('div',{className:'shots'}),tally=el('p',{className:'muted'});
-  const again=el('div',{className:'again'},btn(PC?'Más fotos':'Otra foto',takePhoto,true),btn(PC?'Más vídeos':'Otro vídeo',takeVideo,true));
+  const again=el('div',{className:'again'},btn('Otra foto',takePhoto,true),btn('Otro vídeo',takeVideo,true));
   const tell=l=>{const v=l.filter(isVid).length,f=l.length-v;return[f&&count(f,'foto','fotos'),v&&count(v,'vídeo','vídeos')].filter(Boolean).join(' y ')};
   const add=l=>{for(const f of l){const url=URL.createObjectURL(f),s={f,url},v=isVid(f),b=el('button',{type:'button',title:v?'Quitar este vídeo':'Quitar esta foto',ariaLabel:v?'Quitar este vídeo':'Quitar esta foto',onclick:()=>{if(saving)return;list.splice(list.indexOf(s),1);URL.revokeObjectURL(url);b.remove();sum()}},v?el('video',{src:url+'#t=0.1',muted:true,playsInline:true,preload:'metadata'}):el('img',{src:url,alt:''}),...(v?[el('i',{textContent:'Vídeo'})]:[]),ic('close'));s.b=b;list.push(s);row.append(b)}sum()};
   const save=btn('Guardar aquí',async()=>{

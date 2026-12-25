@@ -136,6 +136,7 @@ dialog{background:var(--card);color:var(--fg);border:1px solid var(--line)}dialo
  #pop{left:8px!important;right:8px;top:auto!important;bottom:8px;max-width:none}#pop button{padding:12px 10px}#low{bottom:0}
 }
 /* Tablet y móvil */
+#side #snap{justify-content:center;min-height:44px;margin-top:6px;border:1px solid var(--ac);color:var(--fg);font-weight:600}#side #snap svg{color:var(--ac)}.shots{display:flex;gap:8px;overflow-x:auto;padding:4px 0 10px}#dlg .shots button{position:relative;margin:0;flex:none;width:96px;height:96px;padding:0;border-radius:10px;overflow:hidden}.shots img{width:100%;height:100%;object-fit:cover;display:block}.shots svg{position:absolute;top:4px;right:4px;width:22px;height:22px;padding:3px;border-radius:50%;background:#000a;color:#fff}
 #dlg:focus{outline:none}@media(min-width:761px) and (max-width:1000px){#type,#year{max-width:112px}#bar{gap:2px}#where{min-width:88px}}
 #top:has(#login:not([hidden])) #places{margin-right:120px}#list.grid li:not(.head){align-items:stretch}#list.grid .n{justify-content:flex-start}
 @media(pointer:coarse){#list.grid input,#list.grid .m{opacity:1}}
@@ -164,6 +165,6 @@ dialog{background:var(--card);color:var(--fg);border:1px solid var(--line)}dialo
 <div id="job" hidden><span><b id="jobt"></b><progress id="jobp" max="1"></progress></span><button id="jobx">Cancelar</button></div>
 <div id="toast" role="status" hidden><span id="toastt"></span><button id="undo">Deshacer</button><button id="toastx" aria-label="Cerrar aviso">✕</button></div>
 </div>
-<input id="file" type="file" multiple hidden><input id="dir" type="file" webkitdirectory hidden>
+<input id="file" type="file" multiple hidden><input id="cam" type="file" accept="image/*" capture="environment" hidden><input id="dir" type="file" webkitdirectory hidden>
 <dialog id="viewer" aria-label="Vista previa"><div id="vh"><div id="vt"></div><div id="vb"></div></div><div id="vs"></div><div id="vf"></div></dialog><dialog id="dlg"></dialog>
 <script src="app.js"></script></body></html>

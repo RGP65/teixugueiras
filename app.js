@@ -50,6 +50,7 @@ const P={
   arrow:'<path d="M5 12h14M13 6l6 6-6 6"/>',
   sound:'<path d="M4 10v4h4l5 4V6l-5 4zM16.500 9a4 4 0 0 1 0 6M19 6.500a8 8 0 0 1 0 11"/>',
   check:'<path d="m5 12.500 4.500 4.500L19 7.500"/>',
+  camera:'<path d="M4 8h3.500L9 5.500h6L16.500 8H20v11H4z"/><circle cx="12" cy="13" r="3.500"/>',
   mic:'<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.500 11a6.500 6.500 0 0 0 13 0M12 17.500V21M9 21h6"/>',
   search:'<circle cx="11" cy="11" r="6.500"/><path d="m16 16 4 4"/>',grid:'<rect x="4" y="4" width="6.500" height="6.500" rx="1"/><rect x="13.500" y="4" width="6.500" height="6.500" rx="1"/><rect x="4" y="13.500" width="6.500" height="6.500" rx="1"/><rect x="13.500" y="13.500" width="6.500" height="6.500" rx="1"/>',list:'<path d="M9 6h11M9 12h11M9 18h11M4 6h.1M4 12h.1M4 18h.1"/>',
   sort:'<path d="M7 5v14m-3-3 3 3 3-3M13 7h7M13 12h5M13 17h3"/>',info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.1"/>',dots:'<path d="M12 5.500h.1M12 12h.1M12 18.500h.1" stroke-width="3"/>',close:'<path d="m6 6 12 12M18 6 6 18"/>',
@@ -509,7 +510,7 @@ function side(){
   const s=$('side'),mb=$('menubar');
   // Arriba, los sitios; en el lateral, los menús
   $('places').replaceChildren(...PLACES.filter(p=>p[0]!='home'&&!(cfg.root&&p[0]=='shared')).map(p=>row(...p)),(()=>{const b=el('button',{className:'go',title:'Búsquedas por temas',onclick:()=>popup(topicMenu(b),b)},ic('search'),el('span',{textContent:'Búsquedas'}));b.setAttribute('aria-haspopup','true');return b})());
-  s.replaceChildren(el('button',{id:'newb',className:'pri',onclick:e=>popup(newMenu(),e.currentTarget)},ic('plus'),'Nuevo'),mb,...(PC?[]:[MORE_]));
+  s.replaceChildren(el('button',{id:'newb',className:'pri',onclick:e=>popup(newMenu(),e.currentTarget)},ic('plus'),'Nuevo'),...(PC?[]:[el('button',{id:'snap',className:'go',title:'Haz una foto y guárdala en su carpeta',onclick:guard(()=>{drawer(false);takePhoto()})},ic('camera'),el('span',{textContent:'Hacer foto'}))]),mb,...(PC?[]:[MORE_]));
   if(root&&pins().length)s.append(el('h4',{textContent:'Carpetas ancladas'}),...pins().map(p=>{
     const b=row('pin'+p.id,'pin',p.name,async()=>{online();await openItem(await(await api(`${API}/${p.id}?fields=${FIELDS}&supportsAllDrives=true`)).json().then(async f=>{await setVeil();if(veiled(f))throw Error('esa carpeta no está disponible en la app');return loose([f])[0]}))});
     b.oncontextmenu=e=>{e.preventDefault();popup([{i:'pin',t:'Quitar de ancladas',f:()=>pin(p)}],{x:e.clientX,y:e.clientY})};dropOn(b,p);return b;
@@ -576,7 +577,7 @@ $('pop').onkeydown=e=>{
   e.stopPropagation();
 };
 const pickDir=()=>{online();$('dir').click()},pickFiles=()=>{online();$('file').click()};
-const newMenu=()=>[{i:'folder',t:'Carpeta',k:'Mayús+N',f:newFolder},{i:'upload',t:'Subir archivos',k:'U',f:pickFiles},...(PC?[{i:'pc',t:'Subir desde Descargas del PC',f:downloads}]:[]),{i:'upload',t:'Subir una carpeta',f:pickDir},'-',{i:'text',t:'Archivo de texto',f:newText},
+const newMenu=()=>[...(PC?[]:[{i:'camera',t:'Hacer foto',f:takePhoto}]),{i:'folder',t:'Carpeta',k:'Mayús+N',f:newFolder},{i:'upload',t:'Subir archivos',k:'U',f:pickFiles},...(PC?[{i:'pc',t:'Subir desde Descargas del PC',f:downloads}]:[]),{i:'upload',t:'Subir una carpeta',f:pickDir},'-',{i:'text',t:'Archivo de texto',f:newText},
   ...[['doc','document','Documento de Google'],['sheet','spreadsheet','Hoja de cálculo de Google'],['slides','presentation','Presentación de Google']].map(([i,g,t])=>({i,t,f:()=>newGoogle(g,t)}))];
 const toggle=(k,v=!cfg[k])=>()=>{cfg[k]=v;saveCfg();theme();repaint();detail()};
 const MENUS={
@@ -1704,35 +1705,79 @@ function chatPlace(dirs,what,l){
   }
 }
 const chatWhat=()=>{const t=$('where').textContent;return(t.match(/«(.+)»/)?.[1]||t.split('›').pop()).trim()};
-async function chatSave(){
-  online();const l=chatList();if(!l.length)return;const what=chatWhat();toast('Leyendo tus carpetas…');
-  const at_=seq,m=$('msg'),was=[m.className,[...m.childNodes],m.hidden],all=await everything();$('toast').hidden=true;if(at_!=seq)return;m.className=was[0];m.replaceChildren(...was[1]);m.hidden=was[2];
-  const dirs=all.filter(isDir);let mine=false,open=false;
-  const day=new Date().toLocaleDateString('es',{day:'2-digit',month:'2-digit',year:'numeric'}).replace(/\//g,'-'),on=new Set(l),picked=()=>l.filter(p=>on.has(p));
-  let to=chatPlace(dirs,what,l);const who=p=>[p.s,p.d?new Date(p.d).toLocaleDateString('es',{day:'numeric',month:'short',year:'numeric'}):''].filter(Boolean).join(' · ');
-  const name=el('input',{value:'WhatsApp - '+cut_(what.replace(/[\\/:*?"<>|]/g,' ').replace(/\s+/g,' '),50)+' - '+day+'.txt',ariaLabel:'Nombre del fichero'});
+/* Elegir carpeta en un diálogo: recuadro con la propuesta y lista para cambiarla */
+function placer(dirs,to){
+  let mine=false,open=false;
   const dest=el('div',{className:'dest'}),nav=el('div',{className:'pcl nav_',hidden:true}),swap=btn('Elegir otra carpeta',()=>{open=!open;draw();if(open)nav.scrollIntoView({block:'nearest'})},true);
-  const go=t=>{to=t;mine=true;draw()},id=()=>to[to.length-1].id;
+  const go=t=>{to=t;mine=true;draw()};
   function draw(){
     dest.replaceChildren(ic('folder'),el('span',{},el('small',{textContent:mine?'Se guardará en':'Carpeta propuesta'}),el('strong',{textContent:to.map(x=>x.name).join(' › ')})));
     swap.textContent=open?'Vale, en esta carpeta':'Elegir otra carpeta';nav.hidden=!open;if(!open)return;
     const row=(i,t,f)=>el('button',{type:'button',className:'cmd',onclick:f},ic(i),el('span',{textContent:t}));
-    const kids=dirs.filter(d=>d.trail.length==to.length&&d.trail[d.trail.length-1].id==id()).sort((a,b)=>a.name.localeCompare(b.name,'es',{numeric:true}));
+    const kids=dirs.filter(d=>d.trail.length==to.length&&d.trail[d.trail.length-1].id==to[to.length-1].id).sort((a,b)=>a.name.localeCompare(b.name,'es',{numeric:true}));
     nav.replaceChildren(...(to.length>1?[row('up','Subir a '+to[to.length-2].name,()=>go(to.slice(0,-1)))]:[]),...kids.map(d=>row('folder',d.name,()=>go([...to,{id:d.id,name:d.name}]))),...(kids.length?[]:[para('No hay más carpetas dentro.')]));
   }
-  const tally=el('p',{className:'muted'}),boxes=l.map(p=>{const c=el('input',{type:'checkbox',checked:true,ariaLabel:'Incluir este comentario',onchange:()=>{c.checked?on.add(p):on.delete(p);if(!mine&&on.size)to=chatPlace(dirs,what,picked());sum();draw()}});return el('label',{className:'r'},c,el('span',{},el('strong',{textContent:who(p)||p.f.name}),el('small',{textContent:cut_(p.t,140)})))});
+  draw();return{items:[dest,swap,nav],get to(){return to},propose(t){if(!mine){to=t;draw()}}};
+}
+// Lee las carpetas sin tocar lo que se ve en pantalla; nada si mientras tanto se ha cambiado de sitio
+async function dirsNow(){
+  toast('Leyendo tus carpetas…');const at=seq,m=$('msg'),was=[m.className,[...m.childNodes],m.hidden],all=await everything();
+  $('toast').hidden=true;if(at!=seq)return null;m.className=was[0];m.replaceChildren(...was[1]);m.hidden=was[2];return all.filter(isDir);
+}
+const today_=()=>new Date().toLocaleDateString('es',{day:'2-digit',month:'2-digit',year:'numeric'}).replace(/\//g,'-');
+const freeName=(names,stem,ext)=>{let n=stem+ext;for(let i=2;names.has(fold(n));i++)n=stem+' ('+i+')'+ext;names.add(fold(n));return n};
+
+async function chatSave(){
+  online();const l=chatList();if(!l.length)return;const what=chatWhat(),dirs=await dirsNow();if(!dirs)return;
+  const day=today_(),on=new Set(l),picked=()=>l.filter(p=>on.has(p)),pl=placer(dirs,chatPlace(dirs,what,l));
+  const who=p=>[p.s,p.d?new Date(p.d).toLocaleDateString('es',{day:'numeric',month:'short',year:'numeric'}):''].filter(Boolean).join(' · ');
+  const name=el('input',{value:'WhatsApp - '+cut_(what.replace(/[\\/:*?"<>|]/g,' ').replace(/\s+/g,' '),50)+' - '+day+'.txt',ariaLabel:'Nombre del fichero'});
+  const tally=el('p',{className:'muted'}),boxes=l.map(p=>{const c=el('input',{type:'checkbox',checked:true,ariaLabel:'Incluir este comentario',onchange:()=>{c.checked?on.add(p):on.delete(p);if(on.size)pl.propose(chatPlace(dirs,what,picked()));sum()}});return el('label',{className:'r'},c,el('span',{},el('strong',{textContent:who(p)||p.f.name}),el('small',{textContent:cut_(p.t,140)})))});
   const save=btn('Guardar aquí',async()=>{
     const go_=picked();let n=name.value.trim().replace(/[\\/]/g,'-');if(!go_.length)return;if(!n){name.focus();tally.textContent='Escribe un nombre para el fichero.';return}if(!/\.txt$/i.test(n))n+='.txt';
     save.disabled=true;if(!busy)stop=false;
     try{
-      const at=to,here_=new Set((await query(`'${id()}' in parents and trashed=false`)).map(f=>fold(f.name))),stem=n.slice(0,-4);for(let i=2;here_.has(fold(n));i++)n=stem+' ('+i+').txt';
+      const at=pl.to,id=at[at.length-1].id;n=freeName(new Set((await query(`'${id}' in parents and trashed=false`)).map(f=>fold(f.name))),n.slice(0,-4),".txt");
       const src=[...new Set(go_.map(p=>p.f.name))].join(', '),txt=['COMENTARIOS DEL GRUPO DE WHATSAPP','Sobre: '+what,'Guardado el '+day+'. Sacado de: '+src,'',...go_.flatMap(p=>[...(who(p)?[who(p)]:[]),p.t.replace(/\+?\d[\d ]{8,}\d/g,'[teléfono]'),''])].join('\r\n');
-      const f=await sendFile(new File(['\ufeff'+txt],n,{type:'text/plain',lastModified:Date.now()}),at[at.length-1].id,null,()=>{});tree=null;$('dlg').close();
+      const f=await sendFile(new File(['\ufeff'+txt],n,{type:'text/plain',lastModified:Date.now()}),id,null,()=>{});tree=null;$('dlg').close();
       toast('Guardado «'+n+'» en '+at.map(x=>x.name).join(' › '),async()=>{await patch(f.id,{},{trashed:true});tree=null;toast('El fichero «'+n+'» está en la papelera de Drive')});
     }catch(e){tally.textContent='No se pudo guardar: '+e.message}finally{save.disabled=!on.size}
   },true);save.className='pri';
-  const sum=()=>{tally.textContent=count(on.size,'comentario marcado','comentarios marcados')+' de '+l.length;save.disabled=!on.size};sum();draw();
-  dialog('Guardar en un fichero de texto',[el('label',{},'Nombre del fichero',name),dest,swap,nav,tally,el('div',{className:'pcl'},...boxes),save],'Cancelar');
+  const sum=()=>{tally.textContent=count(on.size,'comentario marcado','comentarios marcados')+' de '+l.length;save.disabled=!on.size};sum();
+  dialog('Guardar en un fichero de texto',[el('label',{},'Nombre del fichero',name),...pl.items,tally,el('div',{className:'pcl'},...boxes),save],'Cancelar');
+}
+
+/* ---------- Hacer una foto y guardarla en su carpeta ---------- */
+const takePhoto=()=>{online();$('cam').click()};
+let shots=null;
+async function photoSave(files){
+  if(!files.length)return;if(shots)return shots(files);
+  const dirs=await dirsNow().catch(e=>{toast('No se pudieron leer tus carpetas: '+e.message);return null})||dirs_;
+  const inside=mode=='folder'&&stack.length>1&&stack[0].id==root.id?stack.map(x=>({id:x.id,name:x.name})):null,list=[];
+  const what=el('input',{placeholder:'Por ejemplo: gotera garaje',ariaLabel:'De qué es la foto',oninput:()=>{const t=what.value.trim();p.propose(t?best(t):inside||[root]);sum()}});
+  // Si lo escrito no encaja con ninguna carpeta, se queda en la que estaba abierta
+  const best=t=>{const b=chatPlace(dirs,t,[]);return b.length>1?b:inside||b},p=placer(dirs,inside||[root]);
+  const row=el('div',{className:'shots'}),tally=el('p',{className:'muted'});
+  const more=btn('Hacer otra foto',()=>$('cam').click(),true);
+  const add=l=>{for(const f of l){const url=URL.createObjectURL(f),s={f,url};list.push(s);const b=el('button',{type:'button',title:'Quitar esta foto',ariaLabel:'Quitar esta foto',onclick:()=>{list.splice(list.indexOf(s),1);URL.revokeObjectURL(url);b.remove();sum()}},el('img',{src:url,alt:''}),ic('close'));row.append(b)}sum()};
+  const save=btn('Guardar aquí',async()=>{
+    const at=p.to,to=at[at.length-1].id,stem=(what.value.trim().replace(/[\\/:*?"<>|]/g,' ').replace(/\s+/g,' ')||'Foto')+' - '+today_();
+    save.disabled=more.disabled=true;if(!busy)stop=false;const done=[];
+    try{
+      const names=new Set((await query(`'${to}' in parents and trashed=false`)).map(f=>fold(f.name)));
+      while(list.length){
+        const s=list[0],n=freeName(names,stem,(s.f.name.match(/\.\w+$/)||['.jpg'])[0].toLowerCase());
+        done.push(await sendFile(new File([s.f],n,{type:s.f.type||'image/jpeg',lastModified:s.f.lastModified}),to,null,x=>{tally.textContent='Subiendo «'+n+'» · '+Math.round(x*100)+' %'}));
+        list.shift();URL.revokeObjectURL(s.url);row.firstChild?.remove();
+      }
+      $('dlg').close();await reload();
+      toast(count(done.length,'foto guardada','fotos guardadas')+' en '+at.map(x=>x.name).join(' › '),async()=>{for(const f of done)await patch(f.id,{},{trashed:true});await reload();toast('Las fotos están en la papelera de Drive')});
+    }catch(e){tree=null;tally.textContent=(done.length?count(done.length,'foto ya guardada','fotos ya guardadas')+'. ':'')+'No se pudo guardar el resto: '+e.message+'. Pulsa otra vez para reintentar.'}finally{save.disabled=!list.length;more.disabled=false}
+  },true);save.className='pri';
+  const sum=()=>{save.disabled=!list.length;tally.textContent=list.length?(what.value.trim()?'':'Escribe de qué es y te propongo la carpeta. ')+count(list.length,'foto','fotos')+'. Toca una para quitarla.':'No queda ninguna foto.'};
+  add(files);shots=add;
+  dialog('Guardar la foto',[row,more,el('label',{},'¿De qué es?',what),...p.items,tally,save],'Cancelar');
+  $('dlg').addEventListener('close',()=>{shots=null;list.forEach(s=>URL.revokeObjectURL(s.url))},{once:true});
 }
 
 /* ---------- Resumen hablado de una búsqueda ---------- */
@@ -1972,6 +2017,7 @@ let timer;$('q').oninput=()=>{clearTimeout(timer);timer=setTimeout(guard(()=>sea
 $('q').onkeydown=e=>{if(e.key!='Enter'||e.isComposing)return;clearTimeout(timer);if(!PC)$('q').blur();guard(()=>search())()};
 addEventListener('focus',()=>freshDirs(6e4).catch(()=>{}));
 $('type').onchange=repaint;$('year').onchange=repaint;
+$('cam').onchange=guard(async e=>{const l=[...e.target.files];e.target.value='';await photoSave(l)});
 for(const id of['file','dir'])$(id).onchange=guard(async e=>{const l=fromInput(e);e.target.value='';await upload(l)});
 $('jobx').onclick=()=>{stop=true;$('jobt').textContent='Cancelando al acabar el archivo actual…'};
 $('toastx').onclick=()=>{$('toast').hidden=true};

@@ -135,6 +135,11 @@ dialog{background:var(--card);color:var(--fg);border:1px solid var(--line)}dialo
  #top{display:flex;flex-wrap:wrap;gap:6px 8px;padding:calc(6px + env(safe-area-inset-top)) 8px 6px}#photo{display:none}#logo{display:flex;padding:0}#ham{margin:0}#find{flex:1 1 calc(100% - 150px);max-width:none;padding:0}#find svg{left:11px;top:11px}#q{min-height:40px}#find #mic{right:3px;height:40px}#acct,#login{margin:0}#acct img,#acct b{width:32px;height:32px}#tools{display:contents}#acct,#login{order:1}#spots,#more{order:8}#places{order:9;flex:1 1 44px;padding:0}#top{column-gap:6px}#also,#home_ i{display:none}#spots #home_{padding:0 12px;font-size:13px}#more button{padding:0 9px;gap:4px;font-size:12px}#fwd{display:none}#bar{min-height:0;padding:3px 6px!important}#type,#year{max-width:84px!important}
  #pop{left:8px!important;right:8px;top:auto!important;bottom:8px;max-width:none}#pop button{padding:12px 10px}#low{bottom:0}
 }
+/* Tablet y móvil */
+#dlg:focus{outline:none}@media(min-width:761px) and (max-width:1000px){#type,#year{max-width:112px}#bar{gap:2px}#where{min-width:88px}}
+#top:has(#login:not([hidden])) #places{margin-right:120px}#list.grid li:not(.head){align-items:stretch}#list.grid .n{justify-content:flex-start}
+@media(pointer:coarse){#list.grid input,#list.grid .m{opacity:1}}
+#side #more{order:0;display:flex;flex-direction:column;align-items:stretch;gap:6px;margin:8px 0 2px;padding:0;border:0}#side #more #also{display:none}#side #more button{justify-content:flex-start;text-align:left;white-space:normal;min-height:44px;padding:6px 12px;border-radius:10px;font-size:13.5px;line-height:1.25}#side #more button svg{flex:none}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style></head><body>
 <header id="top"><button id="ham" class="ib" aria-label="Abrir el menú"></button><div id="photo"><img src="foto.jpg" alt="Fachada del edificio"><strong>Teixugueiras_Drive</strong></div><div id="logo"><img src="icon.png" alt=""><span>Teixugueiras_Drive</span></div>

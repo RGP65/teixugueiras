@@ -159,7 +159,7 @@ function session(){
   }
   return waiting.p;
 }
-function reset(){veil=new Set();veilAt=0;veilJob=null;outside=[];asides=[];wide_=wideNext=false;base=null;links=[];dirs_=[];stack=[];tree=null;root=null;me=null;hist=[];pos=-1;clip=null;lastUndo=null;clearSel();side()}
+function reset(){navId=Date.now();veil=new Set();veilAt=0;veilJob=null;outside=[];asides=[];wide_=wideNext=false;base=null;links=[];dirs_=[];stack=[];tree=null;root=null;me=null;hist=[];pos=-1;clip=null;lastUndo=null;clearSel();side()}
 function login(other){
   if(!cfg.client)return settings();
   if(!window.google?.accounts){loadGoogle();throw Error('todavía no hay conexión con Google; prueba otra vez en unos segundos')}
@@ -252,6 +252,8 @@ async function walk(trail){
 let outside=[],wide_=false,wideNext=false;
 /* Carpetas principales que quedan fuera de las búsquedas. Cada una tiene arriba un botón que la incluye en una sola búsqueda: la que se está viendo o, si no hay ninguna, la siguiente.
    now: incluida en la búsqueda actual; next: lo estará en la siguiente; own: la propia búsqueda es de esa carpeta o de su tema, así que siempre la incluye */
+// Fuera del PC, estos botones van en el lateral con el texto completo
+const MORE_=$('more');
 const APART=['planos','varios'].map(k=>({k,now:false,next:false,own:false}));
 const apartDir=a=>scoped()?dirs_.find(d=>d.trail.length==1&&fold(d.name).trim()==a.k):null;
 // En la pantalla principal no salen: se abren desde «Otras carpetas», en el lateral
@@ -273,7 +275,7 @@ function spots(){
   const h=$('home_');if(!h)return;$('also').hidden=!APART.some(apartDir);h.hidden=!root;h.lastChild.replaceChildren(el('i',{textContent:'VOLVER A '}),root?.name||'');h.title='Volver a la carpeta '+(root?.name||'');h.classList.toggle('on',mode=='folder'&&stack.length==1&&here().id==root?.id);
   for(const a of APART){
     const b=$('in_'+a.k),on=a.now||a.next,n=a.k.toUpperCase();b.hidden=!apartDir(a);b.classList.toggle('on',on);b.setAttribute('aria-pressed',on);b.ariaLabel='Buscar también en carpeta '+n;
-    b.replaceChildren(ic(on?'check':'plus'),n);b.title=(on?'Pulsa para dejar fuera la carpeta ':'Incluye en una sola búsqueda la carpeta ')+n;
+    b.replaceChildren(ic(on?'check':PC?'plus':'search'),PC?n:el('span',{textContent:'Buscar también en carpeta '+n}));b.title=(on?'Pulsa para dejar fuera la carpeta ':'Incluye en una sola búsqueda la carpeta ')+n;
   }
 }
 const widen=on=>{hush();keepScope();wideNext=on;return quiet(current)};
@@ -329,11 +331,13 @@ const loose=l=>{l.forEach(f=>{f.trail=[root];f.loose=true});return l};
 /* ---------- Navegación ---------- */
 function begin(m,again){
   wide_=wideNext;wideNext=false;APART.forEach(a=>{a.now=a.own=false});  if(!replay)hush();money_=null;chat_=null;mode=m;current=again;moneyQ=[];$('year').hidden=true;focusOn=null;anchor=-1;closePop();
-  if(!replay){hist.length=['search','saved'].includes(m)&&hist[pos]?.m==m?pos:pos+1;hist.push({m,again});pos=hist.length-1}
+  if(!replay){const was=pos;hist.length=['search','saved'].includes(m)&&hist[pos]?.m==m?pos:pos+1;hist.push({m,again});pos=hist.length-1;history[was>=0&&pos>was?'pushState':'replaceState']({n:navId,p:pos},'')}
   clearSel();$('extra').replaceChildren();buttons();return ++seq;
 }
 const quiet=fn=>{replay=true;try{return fn()}finally{replay=false}};
-function step(d){const e=hist[pos+d];if(!e)return;pos+=d;return quiet(e.again)}
+// Cada pantalla es también una entrada del historial del navegador, para que Atrás de Android funcione igual que la flecha
+let navId=Date.now();addEventListener('popstate',guard(async e=>{const s=e.state;if(s?.n!=navId||!hist[s.p]||s.p==pos)return;pos=s.p;await quiet(hist[pos].again)}));
+function step(d){const e=hist[pos+d];if(!e)return;if(history.state?.n==navId)return history.go(d);pos+=d;return quiet(e.again)}
 const reload=async()=>{tree=null;keepScope();if(current)await quiet(current)};
 function buttons(){
   $('back').disabled=pos<1;$('fwd').disabled=pos>=hist.length-1;$('up').disabled=!root||mode=='folder'&&stack.length<2;
@@ -505,7 +509,7 @@ function side(){
   const s=$('side'),mb=$('menubar');
   // Arriba, los sitios; en el lateral, los menús
   $('places').replaceChildren(...PLACES.filter(p=>p[0]!='home'&&!(cfg.root&&p[0]=='shared')).map(p=>row(...p)),(()=>{const b=el('button',{className:'go',title:'Búsquedas por temas',onclick:()=>popup(topicMenu(b),b)},ic('search'),el('span',{textContent:'Búsquedas'}));b.setAttribute('aria-haspopup','true');return b})());
-  s.replaceChildren(el('button',{id:'newb',className:'pri',onclick:e=>popup(newMenu(),e.currentTarget)},ic('plus'),'Nuevo'),mb);
+  s.replaceChildren(el('button',{id:'newb',className:'pri',onclick:e=>popup(newMenu(),e.currentTarget)},ic('plus'),'Nuevo'),mb,...(PC?[]:[MORE_]));
   if(root&&pins().length)s.append(el('h4',{textContent:'Carpetas ancladas'}),...pins().map(p=>{
     const b=row('pin'+p.id,'pin',p.name,async()=>{online();await openItem(await(await api(`${API}/${p.id}?fields=${FIELDS}&supportsAllDrives=true`)).json().then(async f=>{await setVeil();if(veiled(f))throw Error('esa carpeta no está disponible en la app');return loose([f])[0]}))});
     b.oncontextmenu=e=>{e.preventDefault();popup([{i:'pin',t:'Quitar de ancladas',f:()=>pin(p)}],{x:e.clientX,y:e.clientY})};dropOn(b,p);return b;
@@ -521,7 +525,7 @@ function side(){
     if(u.photoLink){const im=el('img',{alt:'',referrerPolicy:'no-referrer'});im.onload=()=>letter.replaceWith(im);im.src=u.photoLink}}
   buttons();
 }
-function drawer(on){$('side').classList.toggle('open',on);$('shade').hidden=!on}
+function drawer(on){watch_('side',on&&(()=>drawer(false)));$('side').classList.toggle('open',on);$('shade').hidden=!on}
 function pin(f){
   const l=cfg.pins||[],has=l.some(p=>p.id==f.id&&p.who==cfg.email);
   cfg.pins=has?l.filter(p=>!(p.id==f.id&&p.who==cfg.email)):[...l,{id:f.id,name:f.name,who:cfg.email}];saveCfg();side();
@@ -553,14 +557,16 @@ const facts=l=>el('dl',{},...l.filter(x=>x&&x[1]).flatMap(([k,v])=>[el('dt',{tex
 
 /* ---------- Menús ---------- */
 let popFrom=null;
-function closePop(){$('pop').hidden=true;popFrom?.setAttribute?.('aria-expanded','false');popFrom=null}
+/* En Android, el botón Atrás cierra primero lo que esté abierto (menús, panel lateral) y después vuelve a la pantalla anterior, en vez de salir de la app */
+function watch_(k,fn){watch_[k]?.destroy();watch_[k]=null;if(fn&&window.CloseWatcher){const w=watch_[k]=new CloseWatcher;w.onclose=()=>{if(watch_[k]==w){watch_[k]=null;fn()}}}}
+function closePop(){watch_('pop');$('pop').hidden=true;popFrom?.setAttribute?.('aria-expanded','false');popFrom=null}
 function popup(items,at){
   const p=$('pop'),again=popFrom&&popFrom==at;closePop();if(again)return;
   p.replaceChildren(...items.filter(Boolean).map(m=>m=='-'?el('hr'):el('button',{role:'menuitem',className:m.d?'bad':'',disabled:!!m.x,onclick:()=>{closePop();drawer(false);guard(m.f)()}},ic(m.c?'check':m.i),el('span',{textContent:m.t}),m.k?el('kbd',{textContent:m.k}):null)));
   p.dataset.k=items.key||'';  p.hidden=false;let x=at.x,y=at.y;
   if(x==null){const r=at.getBoundingClientRect();if(at.dataset?.menu){x=r.right+6;y=r.top}else{x=r.left;y=r.bottom+4}if(x+p.offsetWidth>innerWidth-8)x=r.right-p.offsetWidth;popFrom=at;at.setAttribute('aria-expanded','true')}
   p.style.left=Math.max(8,Math.min(x,innerWidth-p.offsetWidth-8))+'px';p.style.top=Math.max(8,Math.min(y,innerHeight-p.offsetHeight-8))+'px';
-  p.querySelector('button:not(:disabled)')?.focus({preventScroll:true});
+  p.querySelector('button:not(:disabled)')?.focus({preventScroll:true});watch_('pop',closePop);
 }
 $('pop').onkeydown=e=>{
   const l=[...$('pop').querySelectorAll('button:not(:disabled)')],i=l.indexOf(document.activeElement);
@@ -613,7 +619,9 @@ function keys(){
 function dialog(title,items,close='Cerrar'){
   const d=$('dlg');d.replaceChildren(el('h3',{textContent:title}),...items.filter(k=>k!=null));
   if(close)d.append(btn(close,()=>{}));
-  if(!d.open)d.showModal();
+  // En pantalla táctil, que el teclado no salte solo al abrir un diálogo
+  const quieto=!PC&&!d.open;
+  if(!d.open)d.showModal();if(quieto){d.tabIndex=-1;d.focus()}
 }
 const btn=(text,fn,keepOpen)=>el('button',{type:'button',textContent:text,onclick:guard(async()=>{if(!keepOpen)$('dlg').close();await fn()})});
 const para=t=>el('p',{textContent:t});
@@ -1729,14 +1737,14 @@ async function chatSave(){
 
 /* ---------- Resumen hablado de una búsqueda ---------- */
 const TTS=window.speechSynthesis;let talking=0,talkN=0,money_=null,moneyWait=null;
-const voices=()=>TTS?TTS.getVoices().filter(v=>/^es\b/i.test(v.lang)).sort((a,b)=>b.localService-a.localService||/es.ES/i.test(b.lang)-/es.ES/i.test(a.lang)):[];
+const voices=()=>TTS?TTS.getVoices().filter(v=>/^es([-_]|$)/i.test(v.lang)).sort((a,b)=>b.localService-a.localService||/es.ES/i.test(b.lang)-/es.ES/i.test(a.lang)):[];
 if(TTS){TTS.getVoices();addEventListener('pagehide',()=>TTS.cancel())}
 const talkFace=()=>{const b=$('talk');if(b)b.replaceChildren(ic(talking?'close':'sound'),talking?'Parar la voz':'Escuchar resumen')};
 const hush=()=>{talking=0;TTS?.cancel();talkFace()};
 const talkBtn=()=>{const b=el('button',{id:'talk',onclick:()=>talking?hush():guard(talk)()});queueMicrotask(talkFace);return b};
 function utter(t){return new Promise(ok=>{
   const u=utter.now=new SpeechSynthesisUtterance(t),v=voices().find(v=>v.name==cfg.voz)||voices()[0],end=()=>{clearTimeout(w);ok()},w=setTimeout(end,6000+t.length*160);
-  u.lang=v?.lang||'es-ES';if(v)u.voice=v;u.onend=end;u.onerror=e=>{if(!['canceled','interrupted'].includes(e.error)){hush();toast('No se ha podido leer el resumen en voz alta.')}end()};TTS.speak(u)})}
+  u.lang=(v?.lang||'es-ES').replace('_','-');if(v)u.voice=v;u.onend=end;u.onerror=e=>{if(!['canceled','interrupted'].includes(e.error)){hush();toast('No se ha podido leer el resumen en voz alta.')}end()};TTS.speak(u)})}
 // Para la voz, el nombre del archivo se queda en lo que distingue: sin extensión, fechas, códigos, versiones ni el nombre de la comunidad, y en cinco palabras como mucho
 const clear_=f=>/[a-záéíóúüñ]{4}/i.test(f.name.replace(/\.[a-z0-9]{2,5}$/i,'').replace(/[_\-.]+/g,' ').replace(/\S*\d{5,}\S*/g,' ').replace(/\b(scan|whatsapp|image|imagen|document|documento)\b/gi,' '));
 const LINKS_=/^(de|del|la|las|el|los|y|e|o|en|a|al|un|una|por|para|con|sin|que|se)$/i;
@@ -1874,7 +1882,7 @@ async function voice(){
   };
   const send=el('button',{type:'button',className:'go',disabled:true,onclick:()=>{const t=said;if(!t)return;$('dlg').close();guard(async()=>{await spoken(t);if(cfg.voz!='off'&&TTS&&lastPaint?.[1].search)await talk()})()}},el('span',{textContent:'Buscar'}),ic('arrow'));
   const wipe=el('button',{type:'button',disabled:true,textContent:'Borrar',onclick:()=>{said='';listen()}});
-  const out_=el('select',{onchange:()=>{cfg.voz=out_.value;saveCfg()}},new Option('No leer nada','off'),...voices().map(v=>new Option(v.name.replace(/ - Spanish.*/,'')+(v.localService?'':' (por internet)'),v.name)));out_.value=cfg.voz=='off'?'off':(voices().find(v=>v.name==cfg.voz)||voices()[0])?.name||'off';
+  const out_=el("select",{onchange:()=>{cfg.voz=out_.value;saveCfg()}}),fill=()=>{const l=voices();out_.replaceChildren(new Option("No leer nada","off"),...(l.length?[]:[new Option("Voz del dispositivo","")]),...l.map(v=>new Option(v.name.replace(/ - Spanish.*/,"")+(v.localService?"":" (por internet)"),v.name)));out_.value=cfg.voz=="off"?"off":(l.find(v=>v.name==cfg.voz)||l[0])?.name||""};fill();if(TTS)TTS.onvoiceschanged=()=>{if(out_.isConnected)fill()};
   pick_.onchange=()=>{cfg.mic=pick_.value;saveCfg();release();listen()};
   dialog('Búsqueda por voz',[dot,DROID?null:el('span',{className:'bar',title:'Nivel de sonido'},bar),big,hint,el('div',{className:'vbtn'},wipe,again,send),para('Habla sin prisa: no se busca nada hasta que pulses Buscar.'),DROID?null:el('label',{},'Micrófono',pick_),...(TTS?[el('label',{},'Voz que lee el resumen al terminar',out_)]:[]),para('Prueba con «goteras», «garajes de 2024» o «presupuesto ascensor». El navegador envía el audio a su servicio de voz (en Chrome, el de Google) para convertirlo en texto.')],'Cancelar');
   $('dlg').addEventListener('close',()=>{off=true;quiet_();release()},{once:true});await listen();
@@ -1958,6 +1966,7 @@ $('ham').onclick=()=>{if(wide())toggle('noside',false)();else{$('side').hidden=f
 $('mic').append(ic('mic'));$('mic').onclick=guard(voice);
 {const b=el('button',{id:'vgo',className:'go',title:'Busca hablando: di lo que necesitas y pulsa Buscar',onclick:guard(()=>{drawer(false);voice()})},el('b',{className:'dot'},ic('mic')),el('span',{},el('strong',{textContent:'Búsqueda por voz'}),el('small',{textContent:'Dilo y lo encuentra'})),el('em',{textContent:'★ TOP'}));b.setAttribute('role','menuitem');$('menubar').prepend(b)}
 let timer;$('q').oninput=()=>{clearTimeout(timer);timer=setTimeout(guard(()=>search()),300)};
+$('q').onkeydown=e=>{if(e.key!='Enter'||e.isComposing)return;clearTimeout(timer);if(!PC)$('q').blur();guard(()=>search())()};
 addEventListener('focus',()=>freshDirs(6e4).catch(()=>{}));
 $('type').onchange=repaint;$('year').onchange=repaint;
 for(const id of['file','dir'])$(id).onchange=guard(async e=>{const l=fromInput(e);e.target.value='';await upload(l)});

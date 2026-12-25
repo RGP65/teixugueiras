@@ -357,7 +357,7 @@ async function show(){
   const s=[...stack],n=begin('folder',()=>go(s));$('q').value='';crumbs();loading();
   let files=await children(here().id,s);if(n!=seq)return;
   if(scoped()&&s.length==1&&s[0].id==root.id){const out=files.filter(apartName).sort((a,b)=>a.name.localeCompare(b.name,'es'));files=files.filter(f=>!apartName(f));if(sameDirs(out)!=sameDirs(asides)){asides=out;side()}}
-  paint(files,{empty:'Esta carpeta está vacía. Arrastra archivos aquí para subirlos.'});
+  paint(files,{empty:'Esta carpeta está vacía. '+(PC?'Arrastra archivos aquí para subirlos.':'Pulsa «Nuevo» para subir archivos o fotos.')+''});
 }
 async function virtual(title,build,opt={}){
   online();const n=begin(opt.mode||'virtual',()=>virtual(title,build,opt));$('q').value='';crumbs(title);loading();
@@ -1858,6 +1858,7 @@ async function voice(){
   };
   // Escucha hasta que se pulse la flecha: si Chrome corta en una pausa, sigue y conserva lo ya dicho
   const show=()=>{big.textContent=said?'«'+said+'»':START;send.disabled=wipe.disabled=!said};
+  let cold=0;
   const listen=async()=>{
     const n=++round;quiet_();top=DROID?1:0;again.hidden=true;hint.textContent='';if(!said)big.textContent='Abriendo el micrófono…';
     try{if(!DROID&&stream?.getAudioTracks()[0]?.readyState!='live')await open()}
@@ -1871,10 +1872,12 @@ async function voice(){
     x.onerror=e=>{err=e.error};
     x.onend=()=>{
       if(off||r!=x)return;
+      // La primera vez, Android a veces corta nada más empezar: se reintenta solo
+      if(!err&&!last&&Date.now()-t0<=1500&&cold++<2)return setTimeout(()=>{if(!off&&r==x)listen()},300);
       if((!err||err=='no-speech')&&(last||!err&&Date.now()-t0>1500))return listen();
       const t={'not-allowed':'Chrome no deja usar el micrófono aquí.','audio-capture':'No se puede abrir el micrófono.',network:'No hay conexión con el servicio de voz.','no-speech':top<.002?'No entra sonido por este micrófono.':'No he entendido nada.'}[err]||'No se ha podido escuchar'+(err?' ('+err+')':'')+'.';
       if(said){show();again.hidden=false;dot.classList.remove('on');hint.textContent=err=='no-speech'?'He dejado de escuchar. Pulsa Buscar, o vuelve a hablar para añadir más.':t}
-      else{fail(t);hint.textContent=top<.002?'Mira si está silenciado o elige otro micrófono.':'Si la barra casi no se mueve al hablar, elige otro micrófono o acércate más.'}
+      else{fail(t);hint.textContent=top<.002?'Mira si está silenciado o elige otro micrófono.':DROID?'Pulsa «Volver a hablar» y prueba otra vez, más cerca.':'Si la barra casi no se mueve al hablar, elige otro micrófono o acércate más.'}
     };
     show();dot.classList.add('on');
     // Chrome escucha el micrófono elegido si se le pasa su pista; los navegadores que no lo admiten usan el predeterminado

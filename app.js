@@ -511,14 +511,14 @@ function side(){
   const s=$('side'),mb=$('menubar');
   // Arriba, los sitios; en el lateral, los menús
   $('places').replaceChildren(...PLACES.filter(p=>p[0]!='home'&&!(cfg.root&&p[0]=='shared')).map(p=>row(...p)),(()=>{const b=el('button',{className:'go',title:'Búsquedas por temas',onclick:()=>popup(topicMenu(b),b)},ic('search'),el('span',{textContent:'Búsquedas'}));b.setAttribute('aria-haspopup','true');return b})());
-  s.replaceChildren(el('button',{id:'newb',className:'pri',onclick:e=>popup(newMenu(),e.currentTarget)},ic('plus'),'Nuevo'),...(PC?[]:[el('button',{id:'snap',className:'go',title:'Haz una foto y guárdala en su carpeta',onclick:guard(()=>{drawer(false);takePhoto()})},ic('camera'),el('span',{textContent:'Hacer foto'}))]),mb,MORE_);
+  s.replaceChildren(el('button',{id:'newb',className:'pri',onclick:e=>popup(newMenu(),e.currentTarget)},ic('plus'),'Nuevo'),mb,MORE_);
   if(root&&pins().length)s.append(el('h4',{textContent:'Carpetas ancladas'}),...pins().map(p=>{
     const b=row('pin'+p.id,'pin',p.name,async()=>{online();await openItem(await(await api(`${API}/${p.id}?fields=${FIELDS}&supportsAllDrives=true`)).json().then(async f=>{await setVeil();if(veiled(f))throw Error('esa carpeta no está disponible en la app');return loose([f])[0]}))});
     b.oncontextmenu=e=>{e.preventDefault();popup([{i:'pin',t:'Quitar de ancladas',f:()=>pin(p)}],{x:e.clientX,y:e.clientY})};dropOn(b,p);return b;
   }));
   if(root&&links.length+asides.length)s.append(el('h4',{textContent:'Otras carpetas'}),...links.map(f=>row('pin'+f.id,'folder',f.name,()=>go([OUT,{id:f.id,name:f.name}]))),...asides.map(f=>row('pin'+f.id,'folder',f.name,()=>go([root,{id:f.id,name:f.name}]))));
   $('q').placeholder=root&&scoped()?'Buscar en '+root.name:'Buscar en todas las carpetas';
-  s.append(el('h4',{textContent:'Herramientas rápidas'}),...TOOLS.slice(0,PC?6:5).map(t=>row('',t.i,t.t,t.f)),row('','tidy','Todas las herramientas',tools));
+  s.append(el('h4',{textContent:'Herramientas rápidas'}),...(PC?[...TOOLS.slice(0,6).map(t=>row('',t.i,t.t,t.f)),row('','tidy','Todas las herramientas',tools)]:[row('','camera','Hacer foto',takePhoto),row('','video','Grabar vídeo',takeVideo)]));
   const q=me?.storageQuota;
   if(q){const p=q.limit?q.usage/q.limit:0,i=el('i');i.style.width=Math.min(100,p*100)+'%';if(p>.9)i.style.background='#e5695f';
     s.append(el('div',{id:'quota'},...(q.limit?[el('span',{className:'bar'},i)]:[]),el('small',{textContent:q.limit?`${size(q.usage)} de ${size(q.limit)} usados`:size(q.usage)+' usados'})));}
@@ -578,7 +578,7 @@ $('pop').onkeydown=e=>{
   e.stopPropagation();
 };
 const pickDir=()=>{online();$('dir').click()},pickFiles=()=>{online();$('file').click()};
-const newMenu=()=>[...(PC?[]:[{i:'camera',t:'Hacer foto',f:takePhoto}]),{i:'folder',t:'Carpeta',k:'Mayús+N',f:newFolder},{i:'upload',t:'Subir archivos',k:'U',f:pickFiles},...(PC?[{i:'pc',t:'Subir desde Descargas del PC',f:downloads}]:[]),{i:'upload',t:'Subir una carpeta',f:pickDir},'-',{i:'text',t:'Archivo de texto',f:newText},
+const newMenu=()=>[...(PC?[]:[{i:'camera',t:'Hacer foto',f:takePhoto},{i:'video',t:'Grabar vídeo',f:takeVideo}]),{i:'folder',t:'Carpeta',k:'Mayús+N',f:newFolder},{i:'upload',t:'Subir archivos',k:'U',f:pickFiles},...(PC?[{i:'pc',t:'Subir desde Descargas del PC',f:downloads}]:[]),{i:'upload',t:'Subir una carpeta',f:pickDir},'-',{i:'text',t:'Archivo de texto',f:newText},
   ...[['doc','document','Documento de Google'],['sheet','spreadsheet','Hoja de cálculo de Google'],['slides','presentation','Presentación de Google']].map(([i,g,t])=>({i,t,f:()=>newGoogle(g,t)}))];
 const toggle=(k,v=!cfg[k])=>()=>{cfg[k]=v;saveCfg();theme();repaint();detail()};
 const MENUS={
@@ -1712,18 +1712,18 @@ function chatPlace(dirs,what,l){
 }
 const chatWhat=()=>{const t=$('where').textContent;return(t.match(/«(.+)»/)?.[1]||t.split('›').pop()).trim()};
 /* Elegir carpeta en un diálogo: recuadro con la propuesta y lista para cambiarla */
-function placer(dirs,to){
+function placer(dirs,to,label='Carpeta propuesta'){
   let mine=false,open=false;
   const dest=el('div',{className:'dest'}),nav=el('div',{className:'pcl nav_',hidden:true}),swap=btn('Elegir otra carpeta',()=>{open=!open;draw();if(open)nav.scrollIntoView({block:'nearest'})},true);
   const go=t=>{to=t;mine=true;draw()};
   function draw(){
-    dest.replaceChildren(ic('folder'),el('span',{},el('small',{textContent:mine?'Se guardará en':'Carpeta propuesta'}),el('strong',{textContent:to.map(x=>x.name).join(' › ')})));
+    dest.replaceChildren(ic('folder'),el('span',{},el('small',{textContent:mine?'Se guardará en':label}),el('strong',{textContent:to.map(x=>x.name).join(' › ')})));
     swap.textContent=open?'Vale, en esta carpeta':'Elegir otra carpeta';nav.hidden=!open;if(!open)return;
     const row=(i,t,f)=>el('button',{type:'button',className:'cmd',onclick:f},ic(i),el('span',{textContent:t}));
     const kids=dirs.filter(d=>d.trail.length==to.length&&d.trail[d.trail.length-1].id==to[to.length-1].id).sort((a,b)=>a.name.localeCompare(b.name,'es',{numeric:true}));
-    nav.replaceChildren(...(to.length>1?[row('up','Subir a '+to[to.length-2].name,()=>go(to.slice(0,-1)))]:[]),...kids.map(d=>row('folder',d.name,()=>go([...to,{id:d.id,name:d.name}]))),...(kids.length?[]:[para('No hay más carpetas dentro.')]));
+    nav.replaceChildren(...(to.length>1?[row('up','Subir a '+(to[to.length-2].id?to[to.length-2]:root).name,()=>go(to[to.length-2].id?to.slice(0,-1):[root]))]:[]),...kids.map(d=>row('folder',d.name,()=>go([...to,{id:d.id,name:d.name}]))),...(kids.length?[]:[para('No hay más carpetas dentro.')]));
   }
-  draw();return{items:[dest,swap,nav],get to(){return to},propose(t){if(!mine){to=t;draw()}}};
+  draw();return{items:[dest,swap,nav],get to(){return to},set:go,propose(t){if(!mine){to=t;draw()}}};
 }
 // Lee las carpetas sin tocar lo que se ve en pantalla; nada si mientras tanto se ha cambiado de sitio
 async function dirsNow(){
@@ -1753,37 +1753,55 @@ async function chatSave(){
   dialog('Guardar en un fichero de texto',[el('label',{},'Nombre del fichero',name),...pl.items,tally,el('div',{className:'pcl'},...boxes),save],'Cancelar');
 }
 
-/* ---------- Hacer una foto y guardarla en su carpeta ---------- */
-const takePhoto=()=>{online();$('cam').click()};
+/* ---------- Hacer fotos o vídeos y guardarlos en su carpeta ---------- */
+const takePhoto=()=>{online();$('cam').click()},takeVideo=()=>{online();$('vid').click()};
+const isVid=f=>/^video\//.test(f.type)||/\.(mp4|3gp|webm|mkv|mov)$/i.test(f.name);
+/* La carpeta que se está viendo o, si hay una sola carpeta marcada, esa */
+function lookingAt(){
+  const cut=t=>t.map(x=>({id:x.id,name:x.name})),one=sel.size==1?[...sel.values()][0]:null,t=mode=='folder'&&here()?.id?stack:null;
+  if(one&&isDir(one)&&mode!='trash'){if(t)return cut([...t,one]);if(one.trail?.length&&!one.loose)return cut([...one.trail,one])}
+  return cut(t||[root]);
+}
 let shots=null;
-async function photoSave(files){
-  if(!files.length)return;if(shots)return shots(files);
-  const dirs=await dirsNow().catch(e=>{toast('No se pudieron leer tus carpetas: '+e.message);return null})||dirs_;
-  const inside=mode=='folder'&&stack.length>1&&stack[0].id==root.id?stack.map(x=>({id:x.id,name:x.name})):null,list=[];
-  const what=el('input',{placeholder:'Por ejemplo: gotera garaje',ariaLabel:'De qué es la foto',oninput:()=>{const t=what.value.trim();p.propose(t?best(t):inside||[root]);sum()}});
-  // Si lo escrito no encaja con ninguna carpeta, se queda en la que estaba abierta
-  const best=t=>{const b=chatPlace(dirs,t,[]);return b.length>1?b:inside||b},p=placer(dirs,inside||[root]);
+async function photoSave(files,at0,text0=''){
+  if(!files.length)return;if(shots&&$('dlg').open)return shots(files);
+  const at_=at0||lookingAt(),dirs=await dirsNow().catch(e=>{toast('No se pudieron leer tus carpetas: '+e.message);return null})||dirs_;
+  if(shots&&$('dlg').open)return shots(files);
+  const list=[];let gone=false,saving=false,last=()=>{};
+  const p=placer([...dirs,...outside.filter(isDir)],at_,'Se guardará en');
+  const hint=el('button',{type:'button',className:'cmd hint',hidden:true});
+  // Al escribir no se cambia la carpeta: solo se ofrece otra si encaja mejor
+  const what=el('input',{placeholder:'Por ejemplo: gotera garaje',ariaLabel:'De qué es',value:text0,oninput:()=>advise()});
+  const advise=()=>{const t=what.value.trim(),b=t?chatPlace(dirs,t,[]):[];hint.hidden=b.length<2||b[b.length-1].id==p.to[p.to.length-1].id;
+    if(!hint.hidden){hint.replaceChildren(ic('folder'),el('span',{textContent:'Mejor en '+b.slice(1).map(x=>x.name).join(' › ')}));hint.onclick=()=>{p.set(b);hint.hidden=true}}};
   const row=el('div',{className:'shots'}),tally=el('p',{className:'muted'});
-  const more=btn('Hacer otra foto',()=>$('cam').click(),true);
-  const add=l=>{for(const f of l){const url=URL.createObjectURL(f),s={f,url};list.push(s);const b=el('button',{type:'button',title:'Quitar esta foto',ariaLabel:'Quitar esta foto',onclick:()=>{list.splice(list.indexOf(s),1);URL.revokeObjectURL(url);b.remove();sum()}},el('img',{src:url,alt:''}),ic('close'));row.append(b)}sum()};
+  const again=el('div',{className:'again'},btn('Otra foto',takePhoto,true),btn('Otro vídeo',takeVideo,true));
+  const tell=l=>{const v=l.filter(isVid).length,f=l.length-v;return[f&&count(f,'foto','fotos'),v&&count(v,'vídeo','vídeos')].filter(Boolean).join(' y ')};
+  const add=l=>{for(const f of l){const url=URL.createObjectURL(f),s={f,url},v=isVid(f),b=el('button',{type:'button',title:v?'Quitar este vídeo':'Quitar esta foto',ariaLabel:v?'Quitar este vídeo':'Quitar esta foto',onclick:()=>{if(saving)return;list.splice(list.indexOf(s),1);URL.revokeObjectURL(url);b.remove();sum()}},v?el('video',{src:url+'#t=0.1',muted:true,playsInline:true,preload:'metadata'}):el('img',{src:url,alt:''}),...(v?[el('i',{textContent:'Vídeo'})]:[]),ic('close'));s.b=b;list.push(s);row.append(b)}sum()};
   const save=btn('Guardar aquí',async()=>{
-    const at=p.to,to=at[at.length-1].id,stem=(what.value.trim().replace(/[\\/:*?"<>|]/g,' ').replace(/\s+/g,' ')||'Foto')+' - '+today_();
-    save.disabled=more.disabled=true;if(!busy)stop=false;const done=[];
+    if(busy)throw Error('espera a que termine la tarea en curso ('+busy+')');
+    const at=p.to,to=at[at.length-1].id,text=what.value.trim(),clean=text.replace(/[\\/:*?"<>|]/g,' ').replace(/\s+/g,' ').trim(),done=[],all=list.map(s=>s.f);
+    save.disabled=saving=true;again.inert=true;stop=false;busy='Guardando '+tell(all);
     try{
       const names=new Set((await query(`'${to}' in parents and trashed=false`)).map(f=>fold(f.name)));
       while(list.length){
-        const s=list[0],n=freeName(names,stem,(s.f.name.match(/\.\w+$/)||['.jpg'])[0].toLowerCase());
-        done.push(await sendFile(new File([s.f],n,{type:s.f.type||'image/jpeg',lastModified:s.f.lastModified}),to,null,x=>{tally.textContent='Subiendo «'+n+'» · '+Math.round(x*100)+' %'}));
-        list.shift();URL.revokeObjectURL(s.url);row.firstChild?.remove();
+        const s=list[0],v=isVid(s.f),n=freeName(names,(clean||(v?'Vídeo':'Foto'))+' - '+today_(),(s.f.name.match(/\.\w+$/)||[v?'.mp4':'.jpg'])[0].toLowerCase());
+        let at_1=0;const say=x=>{at_1=x;const m='Subiendo «'+n+'» · '+Math.round(x*100)+' %';tally.textContent=m;if(gone){$('job').hidden=false;progress(m,x)}};last=()=>say(at_1);say(0);
+        done.push(await sendFile(new File([s.f],n,{type:s.f.type||(v?'video/mp4':'image/jpeg'),lastModified:s.f.lastModified}),to,null,say));
+        list.shift();URL.revokeObjectURL(s.url);s.b.remove();
       }
-      $('dlg').close();await reload();
-      toast(count(done.length,'foto guardada','fotos guardadas')+' en '+at.map(x=>x.name).join(' › '),async()=>{for(const f of done)await patch(f.id,{},{trashed:true});await reload();toast('Las fotos están en la papelera de Drive')});
-    }catch(e){tree=null;tally.textContent=(done.length?count(done.length,'foto ya guardada','fotos ya guardadas')+'. ':'')+'No se pudo guardar el resto: '+e.message+'. Pulsa otra vez para reintentar.'}finally{save.disabled=!list.length;more.disabled=false}
+      if(!gone)$('dlg').close();await reload();
+      toast(tell(all)+' en '+at.map(x=>x.name).join(' › '),async()=>{for(const f of done)await patch(f.id,{},{trashed:true});await reload();toast('Están en la papelera de Drive')});
+    }catch(e){tree=null;const rest=list.map(s=>s.f);
+      if(gone){busy='';$('job').hidden=true;if(e.message=='cancelado')toast('Subida cancelada');else{toast('No se pudo guardar: '+e.message);if(!$('dlg').open)photoSave(rest,at,text)}}
+      else tally.textContent=(done.length?done.length+' ya en Drive. ':'')+'No se pudo guardar el resto: '+e.message+'. Pulsa otra vez para reintentar.';
+    }finally{busy='';$('job').hidden=true;saving=false;save.disabled=!list.length;again.inert=false}
   },true);save.className='pri';
-  const sum=()=>{save.disabled=!list.length;tally.textContent=list.length?(what.value.trim()?'':'Escribe de qué es y te propongo la carpeta. ')+count(list.length,'foto','fotos')+'. Toca una para quitarla.':'No queda ninguna foto.'};
-  add(files);shots=add;
-  dialog('Guardar la foto',[row,more,el('label',{},'¿De qué es?',what),...p.items,tally,save],'Cancelar');
-  $('dlg').addEventListener('close',()=>{shots=null;list.forEach(s=>URL.revokeObjectURL(s.url))},{once:true});
+  const sum=()=>{save.disabled=saving||!list.length;tally.textContent=list.length?tell(list.map(s=>s.f))+'. Toca una miniatura para quitarla.':'No queda nada que guardar.'};
+  add(files);shots=add;advise();
+  dialog('Guardar en Drive',[row,again,el('label',{},'¿De qué es? (opcional)',what),...p.items,hint,tally,save],'Cancelar');
+  // Si se cierra a media subida, sigue por detrás para no perder lo grabado
+  $('dlg').addEventListener('close',()=>{shots=null;if(saving){gone=true;last();toast('Se sigue guardando. No cierres la app.')}else list.forEach(s=>URL.revokeObjectURL(s.url))},{once:true});
 }
 
 /* ---------- Resumen hablado de una búsqueda ---------- */
@@ -2024,7 +2042,7 @@ let timer;$('q').oninput=()=>{clearTimeout(timer);timer=setTimeout(guard(()=>sea
 $('q').onkeydown=e=>{if(e.key!='Enter'||e.isComposing)return;clearTimeout(timer);if(!PC)$('q').blur();guard(()=>search())()};
 addEventListener('focus',()=>freshDirs(6e4).catch(()=>{}));
 $('type').onchange=repaint;$('year').onchange=repaint;
-$('cam').onchange=guard(async e=>{const l=[...e.target.files];e.target.value='';await photoSave(l)});
+$('cam').onchange=$('vid').onchange=guard(async e=>{const l=[...e.target.files];e.target.value='';await photoSave(l)});
 for(const id of['file','dir'])$(id).onchange=guard(async e=>{const l=fromInput(e);e.target.value='';await upload(l)});
 $('jobx').onclick=()=>{stop=true;$('jobt').textContent='Cancelando al acabar el archivo actual…'};
 $('toastx').onclick=()=>{$('toast').hidden=true};

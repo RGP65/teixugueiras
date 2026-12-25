@@ -1568,49 +1568,98 @@ async function chatRead(f){
 }
 const chatLoad=f=>{const c=chatText.get(f.id);if(c&&c.m==f.modifiedTime)return c.p;const p=chatRead(f);chatText.set(f.id,{m:f.modifiedTime,p});p.catch(()=>chatText.delete(f.id));return p};
 const canChat=f=>+(f.size||0)<CHATMAX&&(gtype(target(f))?/document|spreadsheet/.test(target(f).mimeType):/^(pdf|txt|csv|docx|xlsx|zip)$/.test(extOf(f.name)));
+/* Junta cada comentario encontrado con los que forman la misma conversación: preguntas y respuestas cercanas en el tiempo o, si el documento no trae fechas, los que hablan de la misma empresa o asunto.
+   Devuelve la lista por conversaciones; «c» dice a cuál pertenece cada uno y «x» marca los que se han añadido por estar relacionados */
+const MIN_=6e4,ASK=/[?¿]/,EMPTY_=/^(ok\w*|vale|gracias|muchas gracias|buen[oa]s( d[ií]as| tardes| noches)?|hola|un saludo|perfecto|genial|estupendo)?[^\p{L}\d]*$/iu,KEYS_=/\b(password|contraseña|clave|usuario)\b/i;
+function chatThreads(hits,load){
+  const out=[],by=new Map();hits.forEach(p=>by.set(p.f,[...(by.get(p.f)||[]),p]));
+  for(const[f,own]of by){
+    const ps=load.get(f),mark=new Map(own.map(p=>[p.i,p])),words=ps.map(p=>new Set(fold(p.t.replace(/https?:\S+/g,'')).match(/[a-zñ]{5,}/g)||[])),df=new Map();
+    words.forEach(s=>s.forEach(w=>df.set(w,(df.get(w)||0)+1)));const people=new Set(ps.flatMap(p=>fold(p.s).match(/[a-zñ]{4,}/g)||[]));
+    const rare=w=>!people.has(w)&&df.get(w)<=Math.max(3,ps.length*.012),both=(a,b)=>[...words[a]].filter(w=>words[b].has(w)&&rare(w));
+    // Nombres propios (empresas, lugares): en mayúscula sin ir detrás de un punto
+    const names=ps.map(p=>new Set([...p.t.matchAll(/[a-záéíóúñ,;(] ([A-ZÁÉÍÓÚÑ][\p{L}]{3,})/gu)].map(m=>fold(m[1]))));
+    const up=ps.map((_,i)=>i),top=i=>{while(up[i]!=i)i=up[i]=up[up[i]];return i},join=(a,b)=>{up[top(a)]=top(b)},inn=new Set(mark.keys());
+    for(const i of mark.keys()){
+      const p=ps[i],add=j=>{inn.add(j);join(i,j)};
+      if(!p.d){ps.forEach((q,j)=>{if(j==i||q.d)return;const w=both(i,j);if(w.length>1||w.some(x=>names[i].has(x)||names[j].has(x)))add(j)});continue}
+      for(const dir of[-1,1]){
+        let last=p,asked=dir>0&&ASK.test(p.t),n=0;
+        for(let j=i+dir;ps[j]?.d&&n<40;j+=dir,n++){
+          const q=ps[j],gap=Math.abs(q.d-last.d),far=Math.abs(q.d-p.d);if(far>36*60*MIN_||gap>14*60*MIN_)break;
+          if(mark.has(j)){if(far<3*60*MIN_)join(i,j);last=q;continue}
+          const dull=EMPTY_.test(q.t.trim())||KEYS_.test(q.t)||/^(https?:\S+\s*)+$/.test(q.t),near=n<6&&far<90*MIN_;
+          if(dull&&!(asked&&n<1)){last=q;continue}
+          const same=q.s==p.s&&n<1&&far<4*MIN_,reply=asked&&q.s!=p.s&&n<5&&(near||n<1),question=dir<0&&ASK.test(q.t)&&q.s!=p.s&&n<4&&near;
+          if(same||reply||question||both(i,j).length)add(j);
+          last=q;
+        }
+      }
+    }
+    const sets=new Map();[...inn].sort((a,b)=>a-b).forEach(i=>{const k=top(i);sets.set(k,[...(sets.get(k)||[]),i])});
+    for(const l of sets.values())out.push({l:l.map(i=>mark.get(i)||{...ps[i],f,i,k:0,x:true})});
+  }
+  out.forEach(t=>{t.k=Math.max(...t.l.map(p=>p.k));t.d=Math.max(...t.l.map(p=>p.d||0));
+    // Una conversación muy larga se queda con lo encontrado y lo más próximo
+    if(t.l.length>14){const at=t.l.flatMap((p,i)=>p.x?[]:[i]);t.l=t.l.filter((p,i)=>!p.x||at.some(a=>Math.abs(a-i)<3))}});
+  const order=new Map([...by.keys()].map((f,i)=>[f,i]));
+  return out.sort((a,b)=>order.get(a.l[0].f)-order.get(b.l[0].f)||b.k-a.k||b.d-a.d||a.l[0].i-b.l[0].i).flatMap((t,c)=>t.l.map(p=>({...p,c})));
+}
+const chatGroups=l=>[...l.reduce((m,p)=>m.set(p.c,[...(m.get(p.c)||[]),p]),new Map()).values()].filter(g=>g.some(p=>!p.x));
 /* hits: un comprobador por palabra. all: tienen que estar todas (si no hay ningún párrafo así, valen los que tengan alguna) */
 function askChat(n,hits,all=false){
   chat_=null;if(!root||!hits.length)return;const me=chat_={n,l:[],bad:[],busy:true,hits,files:0};
   me.wait=(async()=>{
     const fs=chatFiles(await everything()).filter(canChat);me.files=fs.length;if(!fs.length||chat_!=me)return;chatBox();
-    const seen_=new Set(),any=[];
+    const seen_=new Set(),any=[],read=new Map();
     for(const f of fs){
-      let ps;try{ps=await chatLoad(f)}catch(e){me.bad.push(f.name);continue}if(chat_!=me)return;
+      let ps;try{ps=await chatLoad(f)}catch(e){me.bad.push(f.name);continue}if(chat_!=me)return;read.set(f,ps);
       const l=ps.map((p,i)=>({...p,f,i,k:hits.filter(h=>h(p.s+' · '+p.t)).length})).filter(p=>p.k&&!seen_.has(fold(p.s+p.t)));l.forEach(p=>seen_.add(fold(p.s+p.t)));
       any.push(...l.sort((a,b)=>b.k-a.k||(b.d||0)-(a.d||0)||a.i-b.i));
     }
     // Del archivo más reciente valen también los párrafos con alguna de las palabras
-    const full=p=>p.k==hits.length,some=any.some(full);me.some=all&&!some&&hits.length>1;me.l=all&&some?any.filter(p=>full(p)||p.f==fs[0]&&!any.some(q=>q.f==p.f&&full(q))):any;
+    const full=p=>p.k==hits.length,some=any.some(full);me.some=all&&!some&&hits.length>1;me.l=all&&some?any.filter(p=>full(p)||p.f==fs[0]&&!any.some(q=>q.f==p.f&&full(q))):any;me.l=chatThreads(me.l,read);
   })().catch(()=>{}).finally(()=>{me.busy=false;if(chat_==me)chatBox()});
 }
 // Al escribir en el buscador vale el principio de la palabra
 const textHits=t=>fold(t).split(/\s+/).filter(w=>w.length>1).map(w=>{const re=new RegExp('(?:^|[^a-z0-9])'+w.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'));return s=>re.test(fold(s))});
 const chatYear=p=>p.d?new Date(p.d).getFullYear()+'':yearOf(p.f);
-const chatList=()=>{const y=$('year').hidden?'':$('year').value;return(chat_?.l||[]).filter(p=>!y||chatYear(p)==y)};
+const chatList=()=>{const y=$('year').hidden?'':$('year').value;return chatGroups((chat_?.l||[]).filter(p=>!y||chatYear(p)==y)).flat()};
 const cut_=(t,n)=>t.length>n?t.slice(0,n).replace(/\s\S*$/,'')+'…':t;
 function chatBox(){
   let b=$('chat');const c=chat_,on=c&&c.files&&lastPaint?.[1].search,l=on?chatList():[];
   if(!on||!c.busy&&!l.length&&!c.bad.length){b?.remove();return}
   if(!b){b=el('section',{id:'chat',ariaLabel:'Lo que dice el grupo de WhatsApp'});boxes_().prepend(b)}
   // Recogido ocupa dos líneas con lo primero que dicen; «Leer» lo abre con su propio desplazamiento
-  const max=c.open?c.show||8:1,mark=t=>t.split(/([\p{L}\p{N}]+)/u).map(w=>/[\p{L}\p{N}]/u.test(w)&&c.hits.some(h=>h(w))?el('mark',{textContent:w}):w);
+  const groups=chatGroups(l),max=c.open?c.show||4:1,mark=t=>t.split(/([\p{L}\p{N}]+)/u).map(w=>/[\p{L}\p{N}]/u.test(w)&&c.hits.some(h=>h(w))?el('mark',{textContent:w}):w);
   const info=c.busy?'Mirando en el grupo de WhatsApp…':l.length?(c.some?'Ningún párrafo tiene todas las palabras; estos tienen alguna.':''):'';let f=null;
   // Si la palabra buscada está lejos del principio, el extracto empieza cerca de ella
   const near=t=>{for(const m of t.matchAll(/[\p{L}\p{N}]+/gu))if(c.hits.some(h=>h(m[0])))return m.index>110?'…'+t.slice(t.lastIndexOf(' ',m.index-50)+1):t;return t};
-  const one=l[0];b.classList.toggle('open',!!c.open);
+  const one=l.find(p=>!p.x);b.classList.toggle('open',!!c.open);
   b.replaceChildren(el('div',{className:'top'},el('strong',{},whatsIcon(),el('span',{textContent:'Grupo de WhatsApp'+(l.length?' · '+count(l.length,'comentario','comentarios'):'')})),l.length?el('span',{className:'acts'},el('button',{className:'more keep',title:'Guardar estos comentarios en un fichero de texto de tu Drive',onclick:guard(chatSave)},ic('doc'),'Guardar'),el('button',{className:'more',ariaExpanded:c.open?'true':'false',textContent:c.open?'Reducir':'Leer',onclick:()=>{c.open=!c.open;c.show=0;chatBox();$('chat').querySelector('.more[aria-expanded]')?.focus()}})):''),
     ...(info&&(c.open||!l.length)?[el('p',{className:'muted',textContent:info})]:[]),
     ...(!c.open&&one?[el('p',{className:'peek'},el('b',{textContent:one.s?one.s+': ':''}),...mark(cut_(near(one.t),320)))]:[]),
-    ...(!c.open?[]:l).slice(0,max).flatMap(p=>{const h=p.f!=f?[el('button',{className:'src',textContent:p.f.name+' · '+when(p.f.modifiedTime),title:'Abrir el documento',onclick:guard(()=>openItem(p.f))})]:[];f=p.f;
-      return[...h,el('p',{},p.s||p.d?el('b',{},...mark(p.s),p.d?' · '+new Date(p.d).toLocaleDateString('es',{day:'numeric',month:'short',year:'numeric'}):''):'',...mark(cut_(p.t,1500)))]}),
-    ...(c.open&&l.length>max?[el('button',{textContent:'Ver más ('+(l.length-max)+')',onclick:()=>{c.show=max+10;chatBox()}})]:[]),
+    ...(!c.open?[]:groups).slice(0,max).flatMap(g=>g.map((p,i)=>({p,i,g}))).flatMap(({p,i,g})=>{const h=p.f!=f?[el('button',{className:'src',textContent:p.f.name+' · '+when(p.f.modifiedTime),title:'Abrir el documento',onclick:guard(()=>openItem(p.f))})]:[];f=p.f;if(!i&&g.length>1)h.push(el('p',{className:'talk_'},p.d?'Conversación del '+new Date(p.d).toLocaleDateString('es',{day:'numeric',month:'long',year:'numeric'}):'Comentarios relacionados'));
+      return[...h,el('p',{className:(g.length>1?'in_':'')+(p.x?' rel_':'')},p.s||p.d?el('b',{},...mark(p.s),p.d?' · '+new Date(p.d).toLocaleDateString('es',{day:'numeric',month:'short',year:'numeric'}):''):'',...mark(cut_(p.t,1500)))]}),
+    ...(c.open&&groups.length>max?[el('button',{textContent:'Ver más ('+(groups.length-max)+')',onclick:()=>{c.show=max+5;chatBox()}})]:[]),
     ...(c.bad.length&&(c.open||!l.length)?[el('p',{className:'muted',textContent:'No se ha podido leer: '+c.bad.join(', ')})]:[]));
   if(TTS&&l.length&&!$('talk'))boxes_().before(talkBtn());
 }
-/* Lo mismo, para leerlo en voz alta: los tres primeros, sin teléfonos ni enlaces */
+/* Lo mismo, para leerlo en voz alta: dos conversaciones, cada una con quién pregunta y quién responde, en pocas palabras y sin teléfonos, claves ni enlaces */
 function chatSay(){
-  const l=chatList();if(!l.length)return[];const f=l[0].f,top=l.slice(0,3),t=s=>cut_(s.replace(/https?:\S+/g,'un enlace').replace(/\+?\d[\d ]{8,}\d/g,'un teléfono').replace(/\s*€/g,' euros').replace(/^\d+[.)]\s/,''),280).replace(/…$/,', y sigue');
-  return[`En el grupo de WhatsApp hay ${count(l.length,'comentario','comentarios')} sobre esto. ${l.length>top.length?'Los primeros dicen:':l.length>1?'Dicen:':'Dice:'}`,...top.map(p=>(p.s?p.s.replace(/\(tú\)/i,'')+(p.d?', el '+new Date(p.d).toLocaleDateString('es',{day:'numeric',month:'long'}):'')+': ':'')+t(p.t)),...(l.length>3?['El resto lo tienes en la pantalla.']:[])];
+  const l=chatList(),g=chatGroups(l);if(!l.length)return[];const c=chat_;
+  const who=s=>{s=s.replace(/\(.*?\)/g,'').trim();return/^(t[uú]|you)$/i.test(s)?'tú':s.replace(/\D/g,'').length>6||!s?'un vecino':s.split(/\s+/)[0]};
+  const t=p=>{
+    const s=p.t.replace(/https?:\S+/g,'').replace(/\+?\d[\d ]{8,}\d/g,'un teléfono').replace(/\s*€/g,' euros').replace(/\p{Extended_Pictographic}/gu,'').replace(/^\d+[.)]\s/,'').replace(/\s+/g,' ').trim(),q=s.match(/.+?(?:[.!?…]+(?=\s|$)|$)/g)?.map(x=>x.trim()).filter(Boolean)||[];
+    let i=q.findIndex(x=>c.hits.some(h=>h(x)));if(i<0)i=Math.max(0,q.findIndex(x=>ASK.test(x)));let r=q[i]||'';if(r.length<60&&q[i+1])r+=' '+q[i+1];return cut_(r,p.d?120:190).replace(/…$/,'').replace(/[\s(]+$/,'').replace(/([\s,]+(de|del|la|las|el|los|y|e|o|en|a|al|un|una|por|para|con|sin|que|se|es|muy|no|lo|\d+))+$/i,'')};
+  const out=[`En WhatsApp, ${g.length>1?count(g.length,'conversación','conversaciones'):count(l.length,'comentario','comentarios')} sobre esto.`];
+  g.slice(0,2).forEach((m,k)=>{
+    // Primero lo encontrado; después, las preguntas y sus respuestas, hasta cuatro y en su orden
+    const ok=m.filter(p=>!KEYS_.test(p.t)&&!/^(Archivo enviado:|<?(documento|imagen|audio|video))/i.test(p.t)&&t(p)),pick=new Set([...ok.filter(p=>!p.x).sort((a,b)=>b.k-a.k).slice(0,2),...ok.filter(p=>p.x&&ASK.test(p.t)).slice(0,1),...ok.filter(p=>p.x&&!ASK.test(p.t))].slice(0,k?2:3));let prev=null;
+    const say=ok.filter(p=>pick.has(p)).map(p=>{const w=who(p.s),me=w=='tú',ask=ASK.test(p.t),ans=!ask&&prev&&ASK.test(prev.t)&&prev.s!=p.s&&p.d,v=!p.d?'':ask?(me?' preguntas':' pregunta'):ans?(me?' respondes':' responde'):(me?' dices':' dice'),r=(prev?.s==p.s?'':w+v+': ')+t(p);prev=p;return r.replace(/([^.!?…])$/,'$1.')});
+    if(say.length)out.push((m[0].d?sayDay(m[0].d)+', ':'')+say.join(' '));
+  });
+  if(g.length>2)out.push('El resto, en pantalla.');return out;
 }
 
 /* ---------- Guardar comentarios del grupo como fichero de texto ---------- */
@@ -1688,22 +1737,37 @@ const talkBtn=()=>{const b=el('button',{id:'talk',onclick:()=>talking?hush():gua
 function utter(t){return new Promise(ok=>{
   const u=utter.now=new SpeechSynthesisUtterance(t),v=voices().find(v=>v.name==cfg.voz)||voices()[0],end=()=>{clearTimeout(w);ok()},w=setTimeout(end,6000+t.length*160);
   u.lang=v?.lang||'es-ES';if(v)u.voice=v;u.onend=end;u.onerror=e=>{if(!['canceled','interrupted'].includes(e.error)){hush();toast('No se ha podido leer el resumen en voz alta.')}end()};TTS.speak(u)})}
-// Nombre de archivo apto para leerlo: sin extensión, guiones ni códigos largos
-const clear_=f=>/[a-záéíóúüñ]{4}/i.test(f.name.replace(/\.[a-z0-9]{2,5}$/i,'').replace(/[_\-.]+/g,' ').replace(/\S*\d{5,}\S*/g,' ').replace(/\b(scan|whatsapp|image|imagen)\b/gi,' '));
-const sayName=f=>{if(!isDir(f)&&!clear_(f))return look(f)=='image'?'Una foto sin nombre claro':'Un documento sin nombre claro';const n=(isDir(f)?f.name:f.name.replace(/\.[a-z0-9]{2,5}$/i,'')).replace(/[_\-–.,;:()[\]]+/g,' ').replace(/\b\d{5,}\b/g,' ').replace(/\s+/g,' ').trim()||f.name;return n.length>80?n.slice(0,80).replace(/\s\S*$/,''):n};
+// Para la voz, el nombre del archivo se queda en lo que distingue: sin extensión, fechas, códigos, versiones ni el nombre de la comunidad, y en cinco palabras como mucho
+const clear_=f=>/[a-záéíóúüñ]{4}/i.test(f.name.replace(/\.[a-z0-9]{2,5}$/i,'').replace(/[_\-.]+/g,' ').replace(/\S*\d{5,}\S*/g,' ').replace(/\b(scan|whatsapp|image|imagen|document|documento)\b/gi,' '));
+const LINKS_=/^(de|del|la|las|el|los|y|e|o|en|a|al|un|una|por|para|con|sin|que|se)$/i;
+function sayName(f){
+  const dir=isDir(f);if(!dir&&!clear_(f))return look(f)=='image'?'una foto sin nombre claro':'un documento sin nombre claro';
+  const raw=(dir?f.name:f.name.replace(/\.[a-z0-9]{2,5}$/i,'')).normalize('NFC'),flat=s=>s.replace(/[_\-–.,;:()[\]+]+/g,' ').replace(/\s+/g,' ').trim(),y=yearOf(f);
+  let n=raw.replace(/([a-záéíóúñ])([A-ZÁÉÍÓÚÑ])/g,'$1 $2').replace(/(?<!\d)(\d{4}[-_. ]\d{1,2}[-_. ]\d{1,2}|\d{1,2}[-_. ]\d{1,2}[-_. ]\d{4}|\d{1,2}[-_.]\d{1,2}[-_.]\d{2})(?!\d)/g,' ').replace(/\(\d+\)/g,' ').replace(/^\s*\d{1,2}\s*(?:[.)_-]+\s*|\s+)(?=\p{L})/u,'').replace(/\b((?:19|20)\d\d)\s*[-–]\s*((?:19|20)\d\d)\b/g,'$1 a $2');
+  if(!dir)n=n.replace(/\b(comunidad|com|cdad)\.?\s+(de\s+)?(propietarios|vecinos)\b|\bc\.\s?p\.?(?=\s|$)/gi,' ').replace(/teixug[ue]+iras[\s_.-]*(n?[º°]?\s*11)?(?!\d)/gi,' ').replace(/\b(con\s+)?iva(\s+incluido)?\b/gi,' ');
+  n=flat(n).split(' ').filter(w=>!/^(copia|escanead[oa]s?|scan|definitiv[oa]|def|v\d+|rev\d*|whatsapp)$/i.test(w)&&!(/\d{5,}/.test(w)||/\p{L}/u.test(w)&&/\d{3,}/.test(w)||/^[A-Z]{1,3}\d{2,}$/.test(w))&&!(!dir&&w==y)&&!(/^\d{4}$/.test(w)&&!/^(19|20)\d\d$/.test(w)));
+  if(!n.some(w=>/\p{L}{3}/u.test(w))){if(!dir)return'un documento de la comunidad';n=flat(raw).split(' ')}
+  const out=[];let k=0;for(const w of n){if(!LINKS_.test(w)&&!/^\d+$/.test(w)&&++k>5)break;out.push(LINKS_.test(w)||/^\p{Lu}{4,}$/u.test(w)&&/[AEIOUÁÉÍÓÚ]/.test(w)?w.toLowerCase():w)}
+  while(out.length>1&&LINKS_.test(out[out.length-1]))out.pop();while(out.length>1&&LINKS_.test(out[0]))out.shift();
+  return out.join(' ').replace(/^PPTO\b/i,'presupuesto').slice(0,60);
+}
 const sayList=l=>l.length>1?l.slice(0,-1).join(', ')+' y '+l[l.length-1]:l[0];
+// Fecha breve: el mes si es de este año y, si no, solo el año
+const sayDate=f=>{if(!f.modifiedTime)return'';const d=new Date(f.modifiedTime),n=new Date();return d.getFullYear()==n.getFullYear()?d.toLocaleDateString('es',{month:'long'}):d.getFullYear()+''};
+const sayDay=t=>{const d=new Date(t),n=new Date(),k=Math.round((new Date(n.getFullYear(),n.getMonth(),n.getDate())-new Date(d.getFullYear(),d.getMonth(),d.getDate()))/864e5);return k==0?'Hoy':k==1?'Ayer':d.getFullYear()==n.getFullYear()?'El '+d.toLocaleDateString('es',{day:'numeric',month:'long'}):'En '+d.toLocaleDateString('es',{month:'long',year:'numeric'})};
 function summary(){
-  const files=shown.filter(f=>!isDir(f)),dirs=shown.length-files.length,y=$('year').hidden?'':$('year').value,what=$('where').textContent.replace(/[«»]/g,'').replace(/\s*›\s*/g,', '),out=[];
-  if(!shown.length)return[`${what}${y?', año '+y:''}. No he encontrado nada.`];
-  out.push(`${what}${y?', año '+y:''}. He encontrado ${sayList([...(files.length?[count(files.length,'archivo','archivos')]:[]),...(dirs?[count(dirs,'carpeta','carpetas')]:[])])}.`);
+  const files=shown.filter(f=>!isDir(f)),dirs=shown.length-files.length,y=$('year').hidden?'':$('year').value,what=$('where').textContent.replace(/[«»]/g,'').replace(/\s*›\s*/g,', ')+(y?', '+y:''),out=[];
+  if(!shown.length)return[what+(chatList().length?': ningún archivo.':': no he encontrado nada.')];
+  out.push(`${what}: ${sayList([...(files.length?[count(files.length,'archivo','archivos')]:[]),...(dirs?[count(dirs,'carpeta','carpetas')]:[])])}.`);
   if(lastPaint[1].note)out.push(lastPaint[1].note);
-  const inText=files.filter(f=>f.group==TEXTO).length;
-  if(inText)out.push(inText==files.length?'En todos, lo que coincide es el texto de dentro del documento.':`En ${inText} de los archivos, lo que coincide es el texto de dentro del documento.`);
-  if(!files.length)return[...out,'Las carpetas son: '+sayList(shown.slice(0,6).map(sayName))+'.'];
-  const ys=files.map(yearOf).filter(Boolean).sort();if(!y&&ys.length&&ys[0]!=ys[ys.length-1])out.push(`Van del año ${ys[0]} al ${ys[ys.length-1]}.`);
-  const top=files.filter(clear_).concat(files.filter(f=>!clear_(f))).slice(0,5);out.push(files.length>1?files.length>5?'Entre ellos están:':'Son estos:':'Es este:');
-  top.forEach(f=>{const p=f.trail?.length>1?f.trail[f.trail.length-1].name:'';out.push(sayName(f)+(p?', en la carpeta '+sayName({name:p,mimeType:FOLDER}):'')+(f.modifiedTime?', de '+new Date(f.modifiedTime).toLocaleDateString('es',{month:'long',year:'numeric'}):'')+'.')});
-  if(files.length>5)out.push(files.length==6?"El otro lo tienes en la pantalla.":`Los otros ${files.length-5} los tienes en la pantalla.`);
+  if(!files.length)return[...out,sayList(shown.slice(0,5).map(sayName))+(dirs>5?', y más en pantalla':'')+'.'];
+  // Los que se quedan con el mismo nombre corto se dicen una sola vez
+  const seen=new Map();files.filter(clear_).concat(files.filter(f=>!clear_(f))).forEach(f=>{const n=sayName(f),k=fold(n);seen.has(k)?seen.get(k).l.push(f):seen.set(k,{n,l:[f]})});
+  const top=[...seen.values()].slice(0,4),l=top.flatMap(t=>t.l),one=g=>{const s=new Set(l.map(g));return s.size==1?[...s][0]:null};
+  const at=f=>f.trail?.length>1?sayName({name:f.trail[f.trail.length-1].name,mimeType:FOLDER}):'',place=one(at),date=one(sayDate);
+  out.push((files.length>l.length?'Los primeros: ':'')+sayList(top.map(t=>t.n+(t.l.length>1?', '+t.l.length+' archivos':'')+(place===null&&at(t.l[0])?', en '+at(t.l[0]):'')+(date===null&&sayDate(t.l[0])?', de '+sayDate(t.l[0]):''))).replace(/^./,c=>c.toUpperCase())+'.');
+  const all=[place&&'en '+place,date&&'de '+date].filter(Boolean).join(' y ');if(all)out.push((l.length>1?'Todos ':'Está ')+(l.length>1?all:all.replace(/^de /,'fechado en '))+'.');
+  if(files.length>l.length)out.push(count(files.length-l.length,'más','más')+' en pantalla.');
   return out;
 }
 async function talk(){

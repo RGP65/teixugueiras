@@ -271,9 +271,9 @@ const inApart=(a,f)=>{const p=apartDir(a);return!!p&&(f.id==p.id||f.trail.some(t
 // Una carpeta cuenta como vacía si no hay ningún archivo dentro, tampoco en sus subcarpetas
 const filled=l=>{const ok=new Set;l.forEach(f=>{if(!isDir(f))f.trail.forEach(t=>ok.add(t.id))});return l.filter(f=>!isDir(f)||ok.has(f.id))};
 const pool=async(own=()=>false,empties=false)=>{
-  APART.forEach(a=>{a.own=!!own(a);a.now=a.next||a.own;a.next=false});spots();const l=await everything(),out=new Set(APART.filter(a=>!a.now).map(a=>apartDir(a)?.id).filter(Boolean));
+  wide_=wideNext;wideNext=false;APART.forEach(a=>{a.own=!!own(a);a.now=a.next||a.own;a.next=false});spots();const l=await everything(),out=new Set(APART.filter(a=>!a.now).map(a=>apartDir(a)?.id).filter(Boolean));
   const in_=(empties?l:filled(l)).filter(f=>!out.has(f.id)&&!f.trail.some(t=>out.has(t.id)));return wide_?[...in_,...(empties?outside:filled(outside))]:in_};
-const keepScope=()=>{wideNext=wide_;APART.forEach(a=>{a.next=a.next||a.now&&!a.own})};
+const keepScope=()=>{wideNext=wideNext||wide_;APART.forEach(a=>{a.next=a.next||a.now&&!a.own})};
 const searching=()=>mode!='folder'&&!!lastPaint?.[1].search;
 function toggleApart(a){
   if(a.own&&searching())return toast('Esta búsqueda es de la carpeta '+a.k.toUpperCase()+', así que siempre la incluye.');
@@ -282,13 +282,18 @@ function toggleApart(a){
 }
 function spots(){
   const h=$('home_');if(!h)return;$('also').hidden=!APART.some(apartDir);h.hidden=!root;h.lastChild.replaceChildren(el('i',{textContent:'VOLVER A '}),root?.name||'');h.title='Volver a la carpeta '+(root?.name||'');h.classList.toggle('on',mode=='folder'&&stack.length==1&&here().id==root?.id);
+  {const b=$('in_wide'),on=wide_||wideNext,n=wideName();b.hidden=!root||!links.length;b.classList.toggle('on',on);b.setAttribute('aria-pressed',on);b.ariaLabel='Buscar también en carpeta '+n;
+    b.replaceChildren(ic(on?'check':'search'),el('span',{textContent:'Buscar también en carpeta '+n}));b.title=(on?'Pulsa para dejar fuera la carpeta ':'Incluye en una sola búsqueda la carpeta ')+n}
   for(const a of APART){
     const b=$('in_'+a.k),on=a.now||a.next,n=a.k.toUpperCase();b.hidden=!apartDir(a);b.classList.toggle('on',on);b.setAttribute('aria-pressed',on);b.ariaLabel='Buscar también en carpeta '+n;
     b.replaceChildren(ic(on?'check':'search'),el('span',{textContent:'Buscar también en carpeta '+n}));b.title=(on?'Pulsa para dejar fuera la carpeta ':'Incluye en una sola búsqueda la carpeta ')+n;
   }
 }
+// Las carpetas de fuera de EDIFICIO (AÑOS_2022_2023) tienen el mismo botón que PLANOS y VARIOS: vale para una búsqueda
+const wideName=()=>links.map(f=>f.name).join(' y ');
+function toggleWide(){if(searching())return widen(!wide_);wideNext=!wideNext;spots()}
 const widen=on=>{hush();keepScope();wideNext=on;return quiet(current)};
-const wideBtn=()=>{const t=links.length==1?links[0].name:'las otras carpetas';return el('button',{className:'wide'+(wide_?' pri':''),title:wide_?'Volver a buscar solo en '+root.name:'',textContent:wide_?'✓ Incluye '+t+' · Quitar':'Buscar también en '+t,onclick:guard(()=>widen(!wide_))})};
+const wideBtn=()=>{const t=wideName();return el('button',{className:'wide'+(wide_?' pri':''),title:wide_?'Volver a buscar solo en '+root.name:'',textContent:wide_?'✓ Incluye '+t+' · Quitar':'Buscar también en '+t,onclick:guard(()=>widen(!wide_))})};
 /* Pone a cada elemento su camino desde la raíz y deja fuera lo que no cuelga de ella */
 function graft(all,from=[[root.id,[root]]]){
   const dirs=new Map(all.filter(isDir).map(f=>[f.id,f])),memo=new Map(from);
@@ -301,7 +306,7 @@ function graft(all,from=[[root.id,[root]]]){
 const dirSig=l=>l.map(f=>f.id+f.name+f.trail.map(t=>t.id)).sort().join('|');
 function setDirs(all){
   dirs_=graft(all.filter(isDir)).sort((a,b)=>ESN.compare(a.name,b.name));dirAt=Date.now();spots();
-  if(base){const s=links.map(f=>f.id+f.name).join();links=all.filter(f=>isDir(f)&&f.parents?.[0]==base.id&&f.id!=root.id).sort((a,b)=>ESN.compare(a.name,b.name));if(links.map(f=>f.id+f.name).join()!=s)side()}
+  if(base){const s=links.map(f=>f.id+f.name).join();links=all.filter(f=>isDir(f)&&f.parents?.[0]==base.id&&f.id!=root.id).sort((a,b)=>ESN.compare(a.name,b.name));if(links.map(f=>f.id+f.name).join()!=s){side();spots()}}
 }
 /* Mira si hay carpetas nuevas, cambiadas o borradas en Drive; devuelve si algo cambió */
 async function freshDirs(wait=15e3){
@@ -404,7 +409,7 @@ const loose=l=>{l.forEach(f=>{f.trail=[root];f.loose=true});return l};
 
 /* ---------- Navegación ---------- */
 function begin(m,again){
-  wide_=wideNext;wideNext=false;APART.forEach(a=>{a.now=a.own=false});  if(!replay)hush();money_=null;chat_=null;mode=m;current=again;moneyQ=[];$('year').hidden=true;focusOn=null;anchor=-1;closePop();
+  wide_=false;APART.forEach(a=>{a.now=a.own=false});  if(!replay)hush();money_=null;chat_=null;mode=m;current=again;moneyQ=[];$('year').hidden=true;focusOn=null;anchor=-1;closePop();
   if(!replay){hist.length=['search','saved'].includes(m)&&hist[pos]?.m==m?pos:pos+1;hist.push({m,again});pos=hist.length-1;track()}
   clearSel();$('extra').replaceChildren();buttons();return ++seq;
 }
@@ -441,7 +446,7 @@ let typed_='';
 async function search(text=$('q').value.trim()){
   if(mode=='saved')return saved();
   online();if(!text)return show();
-  if(mode=='search'&&!replay&&typed_&&(text.startsWith(typed_)||typed_.startsWith(text)))APART.forEach(a=>{a.next=a.next||a.now});typed_=text;
+  if(mode=='search'&&!replay&&typed_&&(text.startsWith(typed_)||typed_.startsWith(text))){APART.forEach(a=>{a.next=a.next||a.now});wideNext=wideNext||wide_}typed_=text;
   const n=begin('search',()=>{$('q').value=text;return search(text)});crumbs('Resultados de «'+text+'»');if(!tree)loading();
   const all=await pool(),words=fold(text).split(/\s+/);
   if(n==seq&&text.length>2)askChat(n,textHits(text),true);
@@ -2262,4 +2267,4 @@ try{const t=JSON.parse(sessionStorage.tk||'null');if(t&&t.client==cfg.client&&t.
 if(!navigator.onLine)guard(saved)();
 else if(valid())guard(start)();
 else blank('folder',cfg.email?'Conecta tu cuenta para ver tus archivos.':'Pulsa Conectar y entra con la cuenta de Google de la comunidad.',el('button',{className:'pri',textContent:'Conectar',onclick:guard(()=>login())}),install_);
-$('home_').onclick=guard(()=>{online();return go([root])});APART.forEach(a=>{$('in_'+a.k).onclick=guard(()=>toggleApart(a))});
+$('home_').onclick=guard(()=>{online();return go([root])});APART.forEach(a=>{$('in_'+a.k).onclick=guard(()=>toggleApart(a))});$('in_wide').onclick=guard(toggleWide);

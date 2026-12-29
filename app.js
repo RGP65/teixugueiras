@@ -690,7 +690,18 @@ function info(){cfg.info=!cfg.info;saveCfg();detail();buttons()}
 // Cierra la app. Si queda algo subiéndose, avisa antes
 async function quit(){
   if(busy&&await ask('Hay una tarea en marcha','Si sales ahora, se quedará a medias.',[['Salir de todas formas','go'],['Seguir en la app','no']])!='go')return;
-  hush();window.close();setTimeout(()=>toast('El navegador no deja cerrar esta ventana desde aquí. Ciérrala con la tecla de inicio o con Alt+F4.'),900);
+  hush();window.close();setTimeout(()=>PC?toast('El navegador no deja cerrar esta ventana desde aquí. Ciérrala con Alt+F4.'):bye(),900);
+}
+/* Chrome no deja que una app se cierre sola si el visor de Google ha navegado por dentro (cuenta como historial) y eso no se puede deshacer.
+   En ese caso se enseña una pantalla de salida, y al volver a la app se empieza desde el inicio. */
+function bye(){
+  if($('bye'))return;closePop();drawer(false);watch_('nav');
+  const back=()=>{document.removeEventListener('visibilitychange',seen_);b.remove();if(root&&valid()){pos=-1;guard(()=>go([root]))()}else track()};
+  const seen_=()=>{if(!document.hidden)back()};
+  const b=el('div',{id:'bye',role:'dialog'},ic('power'),el('h2',{textContent:'Ya puedes salir'}),
+    el('p',{textContent:'Desliza el dedo desde el borde de abajo hacia arriba. Si salen los botones de Android, pulsa el de Inicio (el del centro).'}),
+    el('button',{textContent:'Volver a la aplicación',onclick:back}));
+  document.body.append(b);b.lastChild.focus();document.addEventListener('visibilitychange',seen_);
 }
 const full=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen();
 function itemMenu(f,opt={}){

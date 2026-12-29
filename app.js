@@ -68,7 +68,7 @@ function ic(n,cls=''){const s=document.createElementNS('http://www.w3.org/2000/s
 const ib=(icon,label,fn,extra={})=>el('button',{className:'ib',title:label,ariaLabel:label,onclick:guard(fn),...extra},ic(icon));
 
 /* ---------- Tipos de archivo ---------- */
-const EXT={doc:'doc docx docm dot dotx odt rtf',sheet:'xls xlsx xlsm xlt xltx ods csv tsv',slides:'ppt pptx pptm pps ppsx pot potx odp',pdf:'pdf',zip:'zip rar 7z gz tar',image:'jpg jpeg png gif webp bmp svg avif heic heif tif tiff',video:'mp4 mkv mov avi webm m4v',audio:'mp3 wav ogg m4a flac aac opus',text:'txt md log ini cfg srt vtt',code:'js ts jsx tsx css html htm json xml yaml yml py java c h cpp cs php sh ps1 bat sql toml'};
+const EXT={doc:'doc docx docm dot dotx odt rtf',sheet:'xls xlsx xlsm xlt xltx ods csv tsv',slides:'ppt pptx pptm pps ppsx pot potx odp',pdf:'pdf',zip:'zip rar 7z gz tar',image:'jpg jpeg png gif webp bmp svg avif heic heif tif tiff',video:'mp4 mkv mov avi webm m4v',audio:'mp3 wav ogg m4a flac aac opus weba',text:'txt md log ini cfg srt vtt',code:'js ts jsx tsx css html htm json xml yaml yml py java c h cpp cs php sh ps1 bat sql toml'};
 const KIND={};for(const k in EXT)EXT[k].split(' ').forEach(e=>{KIND[e]=k});
 const LOOK={folder:['folder','#72a8e8','Carpeta','Carpetas'],doc:['doc','#5b9bf0','Documento','Documentos'],sheet:['sheet','#46b37a','Hoja de cálculo','Hojas de cálculo'],slides:['slides','#eba53a','Presentación','Presentaciones'],pdf:['pdf','#e5695f','PDF','PDF'],zip:['zip','#b99a6b','Comprimido','Comprimidos'],image:['image','#c678dd','Imagen','Imágenes'],video:['video','#e06c9f','Vídeo','Vídeos'],audio:['audio','#38b6c9','Audio','Audio'],text:['doc','#93a5a0','Texto','Textos'],code:['code','#93a5a0','Código','Código'],other:['file','#93a5a0','Otro','Otros']};
 const extOf=n=>{const i=n.lastIndexOf('.');return i>0?n.slice(i+1).toLowerCase():''};
@@ -601,7 +601,9 @@ function side(){
   const row=(k,icon,text,fn)=>{const b=el('button',{className:'go',title:text,onclick:guard(()=>{drawer(false);return fn()})},ic(icon),el('span',{textContent:text}));b.dataset.k=k;return b};
   const num=(b,f)=>{b.append(badge(f.id));return b};
   const s=$('side'),mb=$('menubar');
-  s.replaceChildren(el('button',{id:'newb',className:'pri',onclick:e=>popup(newMenu(),e.currentTarget)},ic('plus'),'Nuevo'),mb,MORE_);
+  s.replaceChildren(el('button',{id:'newb',className:'pri',onclick:e=>popup(newMenu(),e.currentTarget)},ic('plus'),'Nuevo'),mb,
+    // Van justo debajo de los menús, antes de «Buscar también»: es lo que más se usa
+    ...(hasCam||hasMic?[el('h4',{textContent:'Herramientas rápidas'})]:[]),...(hasCam?[row('','camera','Hacer foto',takePhoto),row('','video','Grabar vídeo',takeVideo)]:[]),...(hasMic?[row('','mic','Grabar audio',tape)]:[]),MORE_);
   if(root&&pins().length)s.append(el('h4',{textContent:'Carpetas ancladas'}),...pins().map(p=>{
     const b=row('pin'+p.id,'pin',p.name,async()=>{online();await openItem(await(await api(`${API}/${p.id}?fields=${FIELDS}&supportsAllDrives=true`)).json().then(async f=>{await setVeil();if(veiled(f))throw Error('esa carpeta no está disponible en la app');return loose([f])[0]}))});
     b.oncontextmenu=e=>{e.preventDefault();popup([{i:'pin',t:'Quitar de ancladas',f:()=>pin(p)}],{x:e.clientX,y:e.clientY})};dropOn(b,p);return b;
@@ -610,7 +612,6 @@ function side(){
   $('q').placeholder=root&&scoped()?'Buscar en '+root.name:'Buscar en todas las carpetas';
   // Antes estaban arriba, en la cabecera: aquí caben también en el móvil
   s.append(el('h4',{textContent:'Accesos'}),...PLACES.filter(p=>p[0]!='home'&&!(cfg.root&&p[0]=='shared')).map(p=>row(...p)));
-  if(hasCam)s.append(el('h4',{textContent:'Herramientas rápidas'}),row('','camera','Hacer foto',takePhoto),row('','video','Grabar vídeo',takeVideo));
   const q=me?.storageQuota;
   if(q){const p=q.limit?q.usage/q.limit:0,i=el('i');i.style.width=Math.min(100,p*100)+'%';if(p>.9)i.style.background='#e5695f';
     s.append(el('div',{id:'quota'},...(q.limit?[el('span',{className:'bar'},i)]:[]),el('small',{textContent:q.limit?`${size(q.usage)} de ${size(q.limit)} usados`:size(q.usage)+' usados'})));}
@@ -670,7 +671,7 @@ $('pop').onkeydown=e=>{
   e.stopPropagation();
 };
 const pickDir=()=>{online();$('dir').click()},pickFiles=()=>{online();$('file').click()};
-const newMenu=()=>[...(PC?[]:[{i:'camera',t:'Hacer foto',f:takePhoto},{i:'video',t:'Grabar vídeo',f:takeVideo}]),{i:'folder',t:'Carpeta',k:'Mayús+N',f:newFolder},{i:'upload',t:'Subir archivos',k:'U',f:pickFiles},...(PC?[{i:'pc',t:'Subir desde Descargas del PC',f:downloads}]:[]),{i:'upload',t:'Subir una carpeta',f:pickDir},'-',{i:'text',t:'Archivo de texto',f:newText},
+const newMenu=()=>[...(PC?[]:[{i:'camera',t:'Hacer foto',f:takePhoto},{i:'video',t:'Grabar vídeo',f:takeVideo},{i:'mic',t:'Grabar audio',f:tape}]),{i:'folder',t:'Carpeta',k:'Mayús+N',f:newFolder},{i:'upload',t:'Subir archivos',k:'U',f:pickFiles},...(PC?[{i:'pc',t:'Subir desde Descargas del PC',f:downloads}]:[]),{i:'upload',t:'Subir una carpeta',f:pickDir},'-',{i:'text',t:'Archivo de texto',f:newText},
   ...[['doc','document','Documento de Google'],['sheet','spreadsheet','Hoja de cálculo de Google'],['slides','presentation','Presentación de Google']].map(([i,g,t])=>({i,t,f:()=>newGoogle(g,t)}))];
 const toggle=(k,v=!cfg[k])=>()=>{cfg[k]=v;saveCfg();theme();repaint();detail()};
 const MENUS={
@@ -1870,11 +1871,11 @@ async function chatSave(){
   dialog('Guardar en un fichero de texto',[el('label',{},'Nombre del fichero',name),...pl.items,tally,el('div',{className:'pcl'},...boxes),save],'Cancelar');
 }
 
-/* ---------- Hacer fotos o vídeos y guardarlos en su carpeta ---------- */
-/* En el móvil y la tablet se abre su cámara. En el PC, una ventana propia con la cámara del ordenador; si no hay cámara, los botones no salen (hasCam) */
-let hasCam=!PC;
+/* ---------- Hacer fotos, vídeos o audios y guardarlos en su carpeta ---------- */
+/* En el móvil y la tablet se abre su cámara. En el PC, una ventana propia con la cámara del ordenador; si no hay cámara o micrófono, sus botones no salen (hasCam, hasMic) */
+let hasCam=!PC,hasMic=!PC;
 const takePhoto=()=>shoot(false),takeVideo=()=>shoot(true);
-async function lookCam(){const l=await navigator.mediaDevices?.enumerateDevices().catch(()=>[])||[],on=l.some(x=>x.kind=='videoinput');if(on!=hasCam){hasCam=on;side()}}
+async function lookCam(){const l=await navigator.mediaDevices?.enumerateDevices().catch(()=>[])||[],on=l.some(x=>x.kind=='videoinput'),mic=l.some(x=>x.kind=='audioinput');if(on!=hasCam||mic!=hasMic){hasCam=on;hasMic=mic;side()}}
 if(PC){lookCam();navigator.mediaDevices?.addEventListener('devicechange',lookCam)}
 async function shoot(video){
   online();if(!PC)return $(video?'vid':'cam').click();if($('shoot'))return;
@@ -1924,7 +1925,63 @@ async function shoot(video){
   };
   document.body.append(d);d.showModal();await start();
 }
-const isVid=f=>/^video\//.test(f.type)||/\.(mp4|3gp|webm|mkv|mov)$/i.test(f.name);
+/* Grabar audio: ventana propia en todos los aparatos, porque no todos los Android traen grabadora */
+async function tape(){
+  hush();online();if($('shoot'))return;
+  let st=null,rec=null,shut=false,clock=0,ctx=null,lock=null,run=0,from=0,top=0,n_=0,sure=false;
+  const time=el('p',{className:'tape',textContent:'0:00'}),lvl=el('i'),bar=el('span',{className:'bar',title:'Nivel de sonido'},lvl),say=el('p',{className:'muted',role:'status',textContent:'Abriendo el micrófono… Si sale un permiso, pulsa Permitir.'});
+  const go=el('button',{type:'button',className:'pri',textContent:'Empezar a grabar',disabled:true}),wait=el('button',{type:'button',textContent:'Pausar',hidden:true}),mics=el('select',{ariaLabel:'Micrófono',hidden:true});
+  const live=()=>!!rec&&rec.state!='inactive',secs=()=>(run+(rec?.state=='recording'?Date.now()-from:0))/1000;
+  const no=el('button',{type:'button',textContent:'Cancelar',onclick:()=>{if(live()&&secs()>5&&!sure){sure=true;no.textContent='Pulsa otra vez para descartar lo grabado';setTimeout(()=>{sure=false;if(live())no.textContent='Cancelar sin guardar'},4000);return}bye()}});
+  const d=el('dialog',{id:'shoot',ariaLabel:'Grabar audio'},el('h3',{textContent:'Grabar audio'}),time,bar,mics,say,go,wait,no);
+  const free=()=>{clearInterval(clock);ctx?.close().catch(()=>{});ctx=null;st?.getTracks().forEach(t=>{t.onended=null;t.stop()});st=null;lvl.style.width='0'};
+  const bye=()=>{if(shut)return;shut=true;if(live()){rec.onstop=null;rec.stop()}free();lock?.release().catch(()=>{});d.close();d.remove()};
+  d.onkeydown=e=>e.stopPropagation();
+  // Atrás o Escape mientras graba: se para y se conserva lo grabado
+  d.addEventListener('cancel',e=>{if(e.target==d&&live()){e.preventDefault();rec.stop()}});
+  d.addEventListener('close',()=>{if(live())rec.stop();else bye()});
+  const tick=()=>{const s=Math.floor(secs());time.textContent=Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
+  const start=async id=>{
+    const n=++n_;free();go.disabled=true;top=0;let s;const get=x=>navigator.mediaDevices.getUserMedia({audio:x?{deviceId:{exact:x}}:true});
+    try{
+      if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder)throw Object.assign(Error(),{name:'NotFoundError'});
+      try{s=await get(id)}catch(e){if(!id||e.name=='NotAllowedError')throw e;s=await get()}
+    }catch(e){
+      if(shut||n!=n_)return;
+      say.textContent=e.name=='NotFoundError'?'No encuentro ningún micrófono.':e.name=='NotAllowedError'?(DROID?'Falta el permiso del micrófono. Dáselo en Ajustes de Android, Aplicaciones, Teixugueiras (o Chrome), Permisos.':'Falta el permiso del micrófono. Dáselo en el icono que hay junto a la dirección.'):'No se puede abrir el micrófono; quizá lo esté usando otro programa.';
+      go.textContent='Volver a intentarlo';go.disabled=false;go.onclick=()=>start();return;
+    }
+    if(shut||n!=n_)return s.getTracks().forEach(t=>t.stop());
+    st=s;const now=s.getAudioTracks()[0],on=now.getSettings().deviceId,t0=Date.now();
+    say.textContent='';go.textContent='Empezar a grabar';go.disabled=false;go.focus();go.onclick=guard(roll);
+    now.onended=()=>{if(live())rec.stop();else start()};
+    ctx=new AudioContext();ctx.resume();const a=ctx.createAnalyser(),b=new Float32Array(a.fftSize);ctx.createMediaStreamSource(s).connect(a);
+    clock=setInterval(()=>{
+      a.getFloatTimeDomainData(b);let m=0;for(const x of b)m=Math.max(m,Math.abs(x));top=Math.max(top,m);lvl.style.width=Math.min(100,Math.sqrt(m)*130)+'%';tick();
+      if(rec?.state!='paused')say.textContent=top<.002&&Date.now()-t0>2500?'No entra sonido por este micrófono. Mira si está silenciado'+(PC?' o elige otro.':'.'):live()?'● Grabando':'';
+    },100);
+    const l=(await navigator.mediaDevices.enumerateDevices()).filter(x=>x.kind=='audioinput'&&!['default','communications'].includes(x.deviceId));if(shut||n!=n_)return;
+    const cur=l.find(x=>x.deviceId==on)||l.find(x=>now.label.endsWith(x.label));
+    mics.replaceChildren(...l.map((x,i)=>new Option(x.label.replace(/\s*\([0-9a-f]{4}:[0-9a-f]{4}\)$/i,'')||'Micrófono '+(i+1),x.deviceId,false,x==cur)));mics.hidden=!PC||l.length<2||live();mics.onchange=()=>{cfg.mic=mics.value;saveCfg();start(cfg.mic)};
+  };
+  const roll=()=>{
+    const type=['audio/mp4;codecs=mp4a.40.2','audio/webm;codecs=opus','audio/webm'].find(t=>MediaRecorder.isTypeSupported(t))||'',parts=[];
+    rec=new MediaRecorder(st,{...(type?{mimeType:type}:{}),audioBitsPerSecond:96000});
+    rec.ondataavailable=e=>{if(e.data.size)parts.push(e.data)};
+    rec.onstop=()=>{const t=(rec.mimeType||type||'audio/webm').split(';')[0];bye();if(!parts.length)return toast('No se ha grabado nada');guard(photoSave)([new File([new Blob(parts,{type:t})],t=='audio/mp4'?'audio.m4a':'audio.weba',{type:t,lastModified:Date.now()})])};
+    rec.start(1000);from=Date.now();
+    // Que no se apague la pantalla mientras graba
+    navigator.wakeLock?.request('screen').then(l=>{if(shut)l.release();else lock=l}).catch(()=>{});
+    mics.hidden=true;wait.hidden=false;wait.onclick=()=>{
+      if(rec.state=='recording'){run+=Date.now()-from;rec.pause();wait.textContent='Seguir grabando';say.textContent='En pausa'}
+      else if(rec.state=='paused'){rec.resume();from=Date.now();wait.textContent='Pausar'}
+    };
+    go.textContent='Parar y guardar';go.onclick=()=>{if(live())rec.stop()};no.textContent='Cancelar sin guardar';
+  };
+  document.body.append(d);d.showModal();await start(cfg.mic);
+}
+const isAud=f=>/^audio\//.test(f.type)||/\.(m4a|weba|mp3|ogg|opus|wav|aac)$/i.test(f.name);
+const isVid=f=>!isAud(f)&&(/^video\//.test(f.type)||/\.(mp4|3gp|webm|mkv|mov)$/i.test(f.name));
 /* La carpeta que se está viendo o, si hay una sola carpeta marcada, esa */
 function lookingAt(){
   const cut=t=>t.map(x=>({id:x.id,name:x.name})),one=sel.size==1?[...sel.values()][0]:null,t=mode=='folder'&&here()?.id?stack:null;
@@ -1943,10 +2000,12 @@ async function photoSave(files,at0,text0=''){
   const what=el('input',{placeholder:'Por ejemplo: gotera garaje',ariaLabel:'De qué es',value:text0,oninput:()=>advise()});
   const advise=()=>{const t=what.value.trim(),b=t?chatPlace(dirs,t,[]):[];hint.hidden=b.length<2||b[b.length-1].id==p.to[p.to.length-1].id;
     if(!hint.hidden){hint.replaceChildren(ic('folder'),el('span',{textContent:'Mejor en '+b.slice(1).map(x=>x.name).join(' › ')}));hint.onclick=()=>{p.set(b);hint.hidden=true}}};
-  const row=el('div',{className:'shots'}),tally=el('p',{className:'muted'});
-  const again=el('div',{className:'again'},btn('Otra foto',takePhoto,true),btn('Otro vídeo',takeVideo,true));
-  const tell=l=>{const v=l.filter(isVid).length,f=l.length-v;return[f&&count(f,'foto','fotos'),v&&count(v,'vídeo','vídeos')].filter(Boolean).join(' y ')};
-  const add=l=>{for(const f of l){const url=URL.createObjectURL(f),s={f,url},v=isVid(f),b=el('button',{type:'button',title:v?'Quitar este vídeo':'Quitar esta foto',ariaLabel:v?'Quitar este vídeo':'Quitar esta foto',onclick:()=>{if(saving)return;list.splice(list.indexOf(s),1);URL.revokeObjectURL(url);b.remove();sum()}},v?el('video',{src:url+'#t=0.1',muted:true,playsInline:true,preload:'metadata'}):el('img',{src:url,alt:''}),...(v?[el('i',{textContent:'Vídeo'})]:[]),ic('close'));s.b=b;list.push(s);row.append(b)}sum()};
+  const row=el('div',{className:'shots'}),auds=el('div'),tally=el('p',{className:'muted'});
+  const again=el('div',{className:'again'},...(hasCam?[btn('Otra foto',takePhoto,true),btn('Otro vídeo',takeVideo,true)]:[]),...(hasMic?[btn('Otro audio',tape,true)]:[]));
+  const tell=l=>{const v=l.filter(isVid).length,a=l.filter(isAud).length,f=l.length-v-a;return[f&&count(f,'foto','fotos'),v&&count(v,'vídeo','vídeos'),a&&count(a,'audio','audios')].filter(Boolean).join(', ').replace(/, ([^,]*)$/,' y $1')};
+  const add=l=>{for(const f of l){const url=URL.createObjectURL(f),s={f,url},v=isVid(f);
+    if(isAud(f)){s.b=el('div',{className:'aud'},el('audio',{src:url,controls:true}),el('button',{type:'button',title:'Quitar este audio',ariaLabel:'Quitar este audio',onclick:()=>{if(saving)return;list.splice(list.indexOf(s),1);URL.revokeObjectURL(url);s.b.remove();sum()}},ic('close')));list.push(s);auds.append(s.b);continue}
+    const b=el('button',{type:'button',title:v?'Quitar este vídeo':'Quitar esta foto',ariaLabel:v?'Quitar este vídeo':'Quitar esta foto',onclick:()=>{if(saving)return;list.splice(list.indexOf(s),1);URL.revokeObjectURL(url);b.remove();sum()}},v?el('video',{src:url+'#t=0.1',muted:true,playsInline:true,preload:'metadata'}):el('img',{src:url,alt:''}),...(v?[el('i',{textContent:'Vídeo'})]:[]),ic('close'));s.b=b;list.push(s);row.append(b)}sum()};
   const save=btn('Guardar aquí',async()=>{
     if(busy)throw Error('espera a que termine la tarea en curso ('+busy+')');
     const at=p.to,to=at[at.length-1].id,text=what.value.trim(),clean=text.replace(/[\\/:*?"<>|]/g,' ').replace(/\s+/g,' ').trim(),done=[],all=list.map(s=>s.f);
@@ -1954,7 +2013,7 @@ async function photoSave(files,at0,text0=''){
     try{
       const names=new Set((await query(`'${to}' in parents and trashed=false`)).map(f=>fold(f.name)));
       while(list.length){
-        const s=list[0],v=isVid(s.f),n=freeName(names,(clean||(v?'Vídeo':'Foto'))+' - '+today_(),(s.f.name.match(/\.\w+$/)||[v?'.mp4':'.jpg'])[0].toLowerCase());
+        const s=list[0],v=isVid(s.f),a=isAud(s.f),n=freeName(names,(clean||(a?'Audio':v?'Vídeo':'Foto'))+' - '+today_(),(s.f.name.match(/\.\w+$/)||[a?'.m4a':v?'.mp4':'.jpg'])[0].toLowerCase());
         let at_1=0;const say=x=>{at_1=x;const m='Subiendo «'+n+'» · '+Math.round(x*100)+' %';tally.textContent=m;if(gone){$('job').hidden=false;progress(m,x)}};last=()=>say(at_1);say(0);
         done.push(await sendFile(new File([s.f],n,{type:s.f.type||(v?'video/mp4':'image/jpeg'),lastModified:s.f.lastModified}),to,null,say));
         list.shift();URL.revokeObjectURL(s.url);s.b.remove();
@@ -1966,9 +2025,9 @@ async function photoSave(files,at0,text0=''){
       else tally.textContent=(done.length?done.length+' ya en Drive. ':'')+'No se pudo guardar el resto: '+e.message+'. Pulsa otra vez para reintentar.';
     }finally{busy='';$('job').hidden=true;saving=false;save.disabled=!list.length;again.inert=false}
   },true);save.className='pri';
-  const sum=()=>{save.disabled=saving||!list.length;tally.textContent=list.length?tell(list.map(s=>s.f))+'. Toca una miniatura para quitarla.':'No queda nada que guardar.'};
+  const sum=()=>{save.disabled=saving||!list.length;tally.textContent=list.length?tell(list.map(s=>s.f))+(list.some(s=>!isAud(s.f))?'. Toca una miniatura para quitarla.':'. Puedes escuchar antes de guardar.'):'No queda nada que guardar.'};
   add(files);shots=add;advise();
-  dialog('Guardar en Drive',[row,again,el('label',{},'¿De qué es? (opcional)',what),...p.items,hint,tally,save],'Cancelar');
+  dialog('Guardar en Drive',[row,auds,again,el('label',{},'¿De qué es? (opcional)',what),...p.items,hint,tally,save],'Cancelar');
   // Si se cierra a media subida, sigue por detrás para no perder lo grabado
   $('dlg').addEventListener('close',()=>{shots=null;if(saving){gone=true;last();toast('Se sigue guardando. No cierres la app.')}else list.forEach(s=>URL.revokeObjectURL(s.url))},{once:true});
 }

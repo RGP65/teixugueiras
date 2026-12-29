@@ -595,7 +595,9 @@ async function tallies(){
 }
 
 /* ---------- Panel lateral ---------- */
-const PLACES=[['home','home','Mi unidad',()=>{online();return go([root])}],['recent','clock','Recientes',()=>recent()],['starred','star','Destacados',()=>starred()],['shared','users','Compartidos conmigo',()=>shared()],['trash','trash','Papelera',()=>bin()],['saved','offline','Guardados sin conexión',()=>{$('q').value='';return saved()}]];
+const PLACES=[['home','home','Mi unidad',()=>{online();return go([root])}],['recent','clock','Recientes',()=>recent()],['starred','star','Destacados',()=>starred()],['shared','users','Compartidos conmigo',()=>shared()],['trash','trash','Papelera',()=>bin()],['saved','offline','Guardados sin conexión',()=>{$('q').value='';return saved()}]]
+  // En Android no salen; lo guardado se abre solo al entrar sin internet
+  .filter(p=>PC||!['shared','saved'].includes(p[0]));
 const pins=()=>(cfg.pins||[]).filter(p=>p.who==cfg.email&&!isSecret(p.name)&&!veil.has(p.id));
 function side(){
   const row=(k,icon,text,fn)=>{const b=el('button',{className:'go',title:text,onclick:guard(()=>{drawer(false);return fn()})},ic(icon),el('span',{textContent:text}));b.dataset.k=k;return b};
@@ -672,10 +674,10 @@ $('pop').onkeydown=e=>{
 };
 const pickDir=()=>{online();$('dir').click()},pickFiles=()=>{online();$('file').click()};
 const newMenu=()=>[...(PC?[]:[{i:'camera',t:'Hacer foto',f:takePhoto},{i:'video',t:'Grabar vídeo',f:takeVideo},{i:'mic',t:'Grabar audio',f:tape}]),{i:'folder',t:'Carpeta',k:'Mayús+N',f:newFolder},{i:'upload',t:'Subir archivos',k:'U',f:pickFiles},...(PC?[{i:'pc',t:'Subir desde Descargas del PC',f:downloads}]:[]),{i:'upload',t:'Subir una carpeta',f:pickDir},'-',{i:'text',t:'Archivo de texto',f:newText},
-  ...[['doc','document','Documento de Google'],['sheet','spreadsheet','Hoja de cálculo de Google'],['slides','presentation','Presentación de Google']].map(([i,g,t])=>({i,t,f:()=>newGoogle(g,t)}))];
+  ...[['doc','document','Documento de Google'],['sheet','spreadsheet','Hoja de cálculo de Google'],...(PC?[['slides','presentation','Presentación de Google']]:[])].map(([i,g,t])=>({i,t,f:()=>newGoogle(g,t)}))];
 const toggle=(k,v=!cfg[k])=>()=>{cfg[k]=v;saveCfg();theme();repaint();detail()};
 const MENUS={
-  Archivo:()=>[...newMenu(),'-',{i:'offline',t:'Copiar al '+DEV+' lo marcado',f:()=>copyOut(chosen())},{i:'check',t:'Guardar sin conexión lo marcado',f:()=>keep(chosen())},{i:'table',t:'Exportar la lista a Excel',f:csv},'-',{i:'gear',t:'Ajustes',f:settings}],
+  Archivo:()=>[...newMenu(),'-',{i:'offline',t:'Copiar al '+DEV+' lo marcado',f:()=>copyOut(chosen())},...(PC?[{i:'check',t:'Guardar sin conexión lo marcado',f:()=>keep(chosen())}]:[]),{i:'table',t:'Exportar la lista a Excel',f:csv},'-',{i:'gear',t:'Ajustes',f:settings}],
   Editar:()=>[{i:'undo',t:'Deshacer',k:'Ctrl+Z',x:!lastUndo,f:undoLast},'-',{i:'cut',t:'Cortar',k:'Ctrl+X',f:()=>take(true)},{i:'copy',t:'Copiar',k:'Ctrl+C',f:()=>take(false)},{i:'paste',t:'Pegar aquí',k:'Ctrl+V',x:!clip,f:paste},'-',{i:'edit',t:'Renombrar',k:'F2',f:()=>rename(chosen())},{i:'move',t:'Mover a…',k:'M',f:()=>move(chosen())},{i:'trash',t:'Enviar a la papelera',k:'Supr',f:()=>trash(chosen())},'-',{i:'check',t:'Marcar todo',k:'Ctrl+A',f:()=>pickAll(true)},{i:'refresh',t:'Invertir la selección',f:()=>{const s=new Set(sel.keys());shown.forEach(f=>pick(f,!s.has(f.id),true));selbar()}},{i:'close',t:'Quitar la selección',k:'Esc',f:clearSel}],
   Ver:()=>[{i:'list',t:'Lista',c:!cfg.grid,f:toggle('grid',false)},{i:'grid',t:'Cuadrícula',k:'V',c:cfg.grid,f:toggle('grid',true)},...(cfg.grid?[['s','Miniaturas pequeñas'],['m','Miniaturas medianas'],['l','Miniaturas grandes']].map(([k,t])=>({i:'image',t,c:(cfg.tile||'m')==k,f:toggle('tile',k)})):[{i:'list',t:'Filas compactas',c:cfg.dense,f:toggle('dense')}]),'-',...sortMenu(),'-',{i:'info',t:'Panel de detalles',k:'I',c:cfg.info,f:info},{i:'menu',t:'Ocultar el panel lateral',c:cfg.noside,f:toggle('noside')},{i:'image',t:'Ocultar la foto de cabecera',c:cfg.nofoto,f:toggle('nofoto')},{i:'full',t:'Pantalla completa',k:'F',f:full},{i:'refresh',t:'Actualizar',k:'R',f:reload},'-',...THEMES.map(([k,t])=>({i:'paint',t:'Aspecto '+t.toLowerCase(),c:(cfg.theme||'dark')==k,f:toggle('theme',k)}))],
   Ir:()=>[{i:'left',t:'Atrás',k:'Alt+←',x:pos<1,f:()=>step(-1)},{i:'right',t:'Adelante',k:'Alt+→',x:pos>=hist.length-1,f:()=>step(1)},{i:'up',t:'Subir un nivel',k:'Retroceso',f:up},'-',...PLACES.map(p=>({i:p[1],t:p[2],f:p[3]})),...(pins().length?['-',...pins().map(p=>({i:'pin',t:p.name,f:()=>[...document.querySelectorAll('#side .go')].find(b=>b.dataset.k=='pin'+p.id)?.click()}))]:[])],
@@ -1132,7 +1134,7 @@ async function keep(files){
   navigator.storage?.persist?.();
   say('Preparando…');const all=await expand(files);say();const list=all.filter(exportable);
   const r=await run('Guardando sin conexión',list,async({f})=>{const x=await download(f);await store('readwrite',s=>s.put(x))},2);
-  clearSel();report(r,count(r.ok.length,'archivo disponible','archivos disponibles')+' sin conexión');
+  clearSel();report(r,count(r.ok.length,'archivo disponible','archivos disponibles')+' sin conexión'+(PC?'':'. Se abren solos al entrar sin internet'));
 }
 async function saved(){
   const q=$('q').value,n=begin('saved',saved);crumbs('Guardados sin conexión');loading();
@@ -1373,10 +1375,11 @@ function tidy(){
   })]);
 }
 const realFiles=async()=>(await everything()).filter(f=>!isDir(f));
+// En Android el menú va recortado a lo que se usa; en el PC está completo
 const TOOLS=[
   ...(PC?[{i:'pc',t:'Descargas del PC',f:downloads}]:[]),
-  {i:'image',t:'Fotos por fecha',f:gallery},{i:'chart',t:'Qué ocupa espacio',f:()=>{online();return space()}},{i:'twins',t:'Archivos repetidos',f:duplicates},{i:'shield',t:'Qué tengo compartido',f:audit},{i:'tidy',t:'Ordenar esta carpeta',f:tidy},
-  {i:'table',t:'Resumen por tipos',f:()=>{online();return summary()}},{i:'big',t:'Archivos más grandes',f:()=>virtual('Los más grandes',async()=>(await realFiles()).sort(SORT.size).slice(0,200))},{i:'clock',t:'Archivos antiguos',f:old},{i:'broom',t:'Carpetas vacías',f:empties},
+  {i:'image',t:'Fotos por fecha',f:gallery},{i:'chart',t:'Qué ocupa espacio',f:()=>{online();return space()}},{i:'twins',t:'Archivos repetidos',f:duplicates},...(PC?[{i:'shield',t:'Qué tengo compartido',f:audit}]:[]),{i:'tidy',t:'Ordenar esta carpeta',f:tidy},
+  ...(PC?[{i:'table',t:'Resumen por tipos',f:()=>{online();return summary()}},{i:'big',t:'Archivos más grandes',f:()=>virtual('Los más grandes',async()=>(await realFiles()).sort(SORT.size).slice(0,200))}]:[]),{i:'clock',t:'Archivos antiguos',f:old},{i:'broom',t:'Carpetas vacías',f:empties},
   {i:'offline',t:'Copiar esta carpeta al '+DEV,f:()=>{online();return copyOut([{...here(),mimeType:FOLDER,trail:stack.slice(0,-1)}])}},{i:'table',t:'Exportar la lista a Excel',f:()=>{online();return csv()}}
 ];
 function tools(){dialog('Herramientas',[el('div',{className:'cmds'},...TOOLS.map(t=>{const b=btn('',t.f);b.className='cmd';b.style.cssText='display:flex;gap:12px;align-items:center';b.append(ic(t.i),t.t);return b}))])}

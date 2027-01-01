@@ -2357,11 +2357,12 @@ function mbar(){
   const b=$('selbar'),l=[...msel.values()];b.hidden=!l.length;$('bar').hidden=!!l.length;if(!l.length)return b.replaceChildren();
   const add=(icon,text,fn)=>el('button',{title:text,onclick:guard(fn)},ic(icon),text),ids=l.map(t=>t.id),un=l.some(t=>has_(t,'UNREAD'));
   b.replaceChildren(ib('close','Quitar selección',()=>{l.forEach(t=>t.un());msel.clear();mbar()}),el('strong',{textContent:count(l.length,'marcado','marcados')}),
-    ...(l[0].draft?[add('trash','Papelera',()=>mtrash(l.map(t=>t.m[0].id),'messages'))]:[...mplace(ids),add(un?'check':'mail',un?'Marcar leído':'Marcar no leído',()=>un?mmod(ids,[],['UNREAD'],'leído','leídos'):mmod(ids,['UNREAD'],[],'sin leer','sin leer'))].map(x=>x.k?add(x.i,x.k,x.f):x)));
+    ...(l[0].draft?[add('trash',mdel(l.length),()=>mtrash(l.map(t=>t.m[0].id),'messages'))]:[...mplace(ids),add(un?'check':'mail',un?'Marcar leído':'Marcar no leído',()=>un?mmod(ids,[],['UNREAD'],'leído','leídos'):mmod(ids,['UNREAD'],[],'sin leer','sin leer'))].map(x=>x.k?add(x.i,x.k,x.f):x)));
 }
+const mdel=n=>n>1?'Borrar correos':'Borrar correo';
 // Acciones según la carpeta en la que se está
-const mplace=ids=>mbox=='TRASH'&&!mq?[{i:'undo',k:'Recuperar',f:()=>mmany(ids,'Recuperando',id=>gm(`threads/${id}/untrash`,{}),'recuperado','recuperados')}]:mbox=='SPAM'&&!mq?[{i:'inbox',k:'No es spam',f:()=>mmod(ids,['INBOX'],['SPAM'],'en Recibidos','en Recibidos')},{i:'trash',k:'Papelera',f:()=>mtrash(ids)}]:
-  [...(mbox=='INBOX'||mq?[{i:'box',k:'Archivar',f:()=>mmod(ids,[],['INBOX'],'archivado','archivados')}]:mbox=='ALL'?[{i:'inbox',k:'A Recibidos',f:()=>mmod(ids,['INBOX'],[],'en Recibidos','en Recibidos')}]:[]),{i:'trash',k:'Papelera',f:()=>mtrash(ids)}];
+const mplace=ids=>mbox=='TRASH'&&!mq?[{i:'undo',k:'Recuperar',f:()=>mmany(ids,'Recuperando',id=>gm(`threads/${id}/untrash`,{}),'recuperado','recuperados')}]:mbox=='SPAM'&&!mq?[{i:'inbox',k:'No es spam',f:()=>mmod(ids,['INBOX'],['SPAM'],'en Recibidos','en Recibidos')},{i:'trash',k:mdel(ids.length),f:()=>mtrash(ids)}]:
+  [...(mbox=='INBOX'||mq?[{i:'box',k:'Archivar',f:()=>mmod(ids,[],['INBOX'],'archivado','archivados')}]:mbox=='ALL'?[{i:'inbox',k:'A Recibidos',f:()=>mmod(ids,['INBOX'],[],'en Recibidos','en Recibidos')}]:[]),{i:'trash',k:mdel(ids.length),f:()=>mtrash(ids)}];
 const mback=()=>mode=='read'&&pos>0?step(-1):mail();
 async function mmany(ids,title,fn,one,many,undo){
   const r=await run(title,ids.map(id=>({id,name:'correo'})),x=>fn(x.id),3);await mback();

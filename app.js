@@ -2420,7 +2420,7 @@ async function vipEdit(){
   const l=vip.map(v=>({...v})),old=vip.map(v=>v.e),rows=el('div',{className:'vrows'}),sug=el('div',{className:'msug',hidden:true}),err=el('p',{className:'verr',hidden:true});err.setAttribute('role','alert');
   const inp=el('input',{type:'text',inputMode:'email',autocomplete:'off',spellcheck:false,placeholder:'Nombre, correo o @empresa.es',ariaLabel:'Añadir un remitente'});inp.setAttribute('autocapitalize','none');
   const fail=t=>{err.textContent=t||'';err.hidden=!t;return!t};
-  const draw=()=>{rows.replaceChildren(...(l.length?l.map((v,i)=>el('div',{className:'r'},el('span',{},el('input',{type:'text',className:'vname',value:v.n||'',maxLength:100,autocomplete:'off',placeholder:v.e[0]=='@'?'Nombre de la carpeta':folderOf(v.e),ariaLabel:'Nombre y carpeta de '+v.e,oninput:e=>{v.n=e.target.value.replace(/[<>]/g,'')},onkeydown:e=>{e.stopPropagation();if(e.key=='Enter')e.preventDefault()}}),el('small',{textContent:v.e+(v.e[0]=='@'?' (todos los de esa empresa)':'')})),ib('close','Quitar '+(v.n||v.e),()=>{voz.hand();l.splice(i,1);draw()}))):[para('Todavía no hay nadie.')]))};
+  const draw=()=>{rows.replaceChildren(...(l.length?l.map((v,i)=>el('div',{className:'r'},el('span',{},el('input',{type:'text',className:'vname',value:v.n||'',maxLength:100,autocomplete:'off',placeholder:v.e[0]=='@'?'Nombre de la carpeta':folderOf(v.e),ariaLabel:'Nombre y carpeta de '+v.e,oninput:e=>{v.n=e.target.value.replace(/[<>]/g,'')},onkeydown:e=>{e.stopPropagation();if(e.key=='Enter')e.preventDefault()}}),el('small',{textContent:v.e+(v.e[0]=='@'?' (todos los de esa empresa)':'')}),v.q?sayPick(v,e=>{voz.hand();v.e=vipKey(e);draw()},()=>{delete v.q;draw()}):null),ib('close','Quitar '+(v.n||v.e),()=>{voz.hand();l.splice(i,1);draw()}))):[para('Todavía no hay nadie.')]))};
   const put=p=>{if(!l.some(v=>v.e==p.e))l.unshift(p);inp.value='';fail();hints();draw()};
   // Se pueden pegar varias direcciones de golpe
   const commit=()=>{
@@ -2437,7 +2437,7 @@ async function vipEdit(){
   const mic=micBtn('Decir las direcciones',voz.put);$('dlg').addEventListener('close',()=>{if(dict_&&dict_.b==mic)dict_.stop()},{once:true});
   inp.oninput=()=>{voz.hand();fail();hints()};inp.onkeydown=e=>{e.stopPropagation();if(e.key=='Enter'&&!e.isComposing){e.preventDefault();commit()}};
   draw();dialog('Correos preferentes',[para('Sus correos salen resaltados en Recibidos y juntos en «Correos preferentes», en el menú. El nombre de cada uno es también el de su carpeta en «Archivados». Para quitar a alguien, pulsa su ✕.'),el('div',{className:'vadd'},inp,mic||'',el('button',{type:'button',textContent:'Añadir',onclick:commit}),mic?el('small',{className:'msay',textContent:SAYHELP+' No cambia nada hasta pulsar «Guardar la lista».'}):''),err,sug,rows,
-    el('button',{type:'button',className:'pri',textContent:'Guardar la lista',onclick:guard(async()=>{if(!commit())return;l.forEach(v=>{v.n=v.n.replace(/\s+/g,' ').trim()});$('dlg').close();const was=vip.map(v=>({...v})),d=await vipGone(l);if(!d)return toast('No se ha cambiado nada');
+    el('button',{type:'button',className:'pri',textContent:'Guardar la lista',onclick:guard(async()=>{if(!commit())return;l.forEach(v=>{delete v.q;v.n=v.n.replace(/\s+/g,' ').trim()});$('dlg').close();const was=vip.map(v=>({...v})),d=await vipGone(l);if(!d)return toast('No se ha cambiado nada');
       await vipSet(l.filter(v=>was.find(x=>x.e==v.e)?.n!==v.n),old.filter(e=>!l.some(v=>v.e==e)));await vipFolds(l,was);await foldDel(d);if(mbox[1]==':'&&d.some(x=>'L:'+x.id==mbox))mbox='ARCH';if(mode=='mail')await mail()})})],'Cancelar');
 }
 
@@ -2664,7 +2664,7 @@ async function mailFiles(l){
 const MAXM=25e6,fits=l=>{const n=l.reduce((s,f)=>s+f.size,0);if(n>MAXM*.73)throw Error('los adjuntos ocupan '+size(n)+' y Gmail no admite más de unos 18 MB por correo')};
 /* Direcciones dictadas: se separan al decir «siguiente» o cuando una acaba en «punto com» y empieza otra. «Borra el último» quita la última y «empieza de nuevo» las quita todas.
    Lo oído se vuelve a leer entero cada vez, partiendo de la lista que había al empezar: así da igual que el reconocedor se corrija sobre la marcha */
-const SAYHELP='Di «siguiente» entre una dirección y otra, «borra el último» o «empieza de nuevo».';
+const SAYHELP='Di «siguiente» entre una dirección y otra, «borra el último» o «empieza de nuevo». Si algo se puede escribir de dos formas (i o y, 15 o quince), podrás elegir.';
 const SAYCMD=[[/(?<!\p{L})(?:(?:empieza|empezar|empezamos|comienza|comenzar|vuelve a empezar|volver a empezar)(?: (?:de nuevo|otra vez|desde el principio|de cero))?|(?:b[oó]rra|quita|elim[ií]na)(?:r)?(?:los|las|lo)? tod[oa]s?|(?:b[oó]rra|qu[ií]ta|elim[ií]na)(?:los|las))(?!\p{L})[.,;]?/giu,'\x03'],
   [/(?<!\p{L})(?:borrar?|quitar?|eliminar?) (?:el |la |lo )?(?:[uú]ltim[oa]|anterior|es[eao])(?: (?:correo|direcci[oó]n|remitente))?(?!\p{L})[.,;]?/giu,'\x02'],
   [/(?<!\p{L})(?:(?:el |la )?siguiente(?: (?:correo|direcci[oó]n|remitente))?|otro correo|otra direcci[oó]n|otro remitente|coma)(?!\p{L})[.,;]?|[,;]/giu,'\x01'],
@@ -2673,6 +2673,68 @@ const sayMarks=t=>{for(const[a,b]of SAYCMD)t=t.replace(a,b);return t};
 function sayAddr(t){
   t=t.trim().replace(/^y\s+/i,'').replace(/[.\s]+$/,'');if(!/@|(?<!\p{L})arroba(?!\p{L})/iu.test(t))return t;
   return t.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\s*\barroba\b\s*/g,'@').replace(/\s*\bguion bajo\b\s*/g,'_').replace(/\s*\bguion\b\s*/g,'-').replace(/\s*\bpunto\b\s*/g,'.').replace(/@(gmail|hotmail|outlook|yahoo|icloud)\s+(com|es)$/,'@$1.$2').replace(/\s+/g,'');
+}
+/* Lo que al oído puede ser dos cosas: i latina o griega, b o v sueltas, 15 o quince. «sayParts» devuelve la dirección en trozos: texto fijo o {o:[opciones],i:la elegida}.
+   Si una sola de las combinaciones es de alguien conocido, es esa y no se pregunta. Diciendo «i griega» o «15 en letras» tampoco */
+const NUMS={cero:0,uno:1,dos:2,tres:3,cuatro:4,cinco:5,seis:6,siete:7,ocho:8,nueve:9,diez:10,once:11,doce:12,trece:13,catorce:14,quince:15,dieciseis:16,diecisiete:17,dieciocho:18,diecinueve:19,veinte:20,veintiuno:21,veintidos:22,veintitres:23,veinticuatro:24,veinticinco:25,veintiseis:26,veintisiete:27,veintiocho:28,veintinueve:29,treinta:30,cuarenta:40,cincuenta:50,sesenta:60,setenta:70,ochenta:80,noventa:90,cien:100,ciento:100,doscientos:200,trescientos:300,cuatrocientos:400,quinientos:500,seiscientos:600,setecientos:700,ochocientos:800,novecientos:900,mil:1000};
+const NUMW=Object.fromEntries(Object.entries(NUMS).map(([w,n])=>[n,w]).reverse()),NUM1='(?:\\d{1,3}(?:\\.\\d{3})+(?!\\d)|\\d+|(?:treinta|cuarenta|cincuenta|sesenta|setenta|ochenta|noventa) y (?:uno|dos|tres|cuatro|cinco|seis|siete|ocho|nueve)(?![a-z])|(?:'+Object.keys(NUMS).join('|')+')(?![a-z]))';
+const NUMR=new RegExp('^('+NUM1+'(?:\\s+'+NUM1+')*)(?:\\s+(?:en|con) (letras?|numeros?|cifras?)(?![a-z]))?'),KNOWNDOM=/^(?:gmail|googlemail|hotmail|outlook|yahoo|icloud|live|msn|telefonica|movistar|mundo-r)\./;
+const inWords=n=>NUMW[n]||(n<100?NUMW[n-n%10]+'y'+NUMW[n%10]:'');
+function sayNum(m,force,alone){
+  const l=m.match(new RegExp(NUM1,'g')),words=l.some(x=>!/\d/.test(x)),dots=l.some(x=>x.includes('.'));let out='',cur=null,w='';
+  for(const x of l){
+    const d=/\d/.test(x),v=d?0:x.split(' y ').reduce((s,y)=>s+NUMS[y],0);
+    if(d){const y=x.replace(/\./g,'');if(cur!=null)out+=cur;cur=null;out+=y;w=w==null||y.length>1&&y[0]=='0'||+y>100?null:w+inWords(+y)}
+    else{
+      if(cur==null)cur=v;else if(v==1000&&cur>1&&cur<1000)cur*=1000;else if(cur%1000==0&&cur&&v&&v<1000||cur%100==0&&cur%1000&&v&&v<100)cur+=v;else{out+=cur;cur=v}
+      if(w!=null)w+=x.replace(/ /g,'');
+    }
+  }
+  if(cur!=null)out+=cur;if(force)return[force[0]=='l'&&w?w:out];
+  const o=[out];if(w)o.push(w);if(dots)o.push(l.join(''));return o.length>1?[{o,i:words&&alone&&w?1:0}]:[out];
+}
+function sayBits(s,dom){
+  const r=[];let first=true;
+  while(s){
+    let m=s.match(/^\s+/);if(m){s=s.slice(m[0].length);continue}
+    if(m=s.match(NUMR)){const rest=s.slice(m[0].length);r.push(...sayNum(m[1],m[2],dom||first&&!rest.trim()));s=rest}
+    else if(m=s.match(/^[a-z]+/i)){
+      const w=m[0],prev=r.length&&/[a-z]{3}$/.test(r[r.length-1]),next=/^\s+[a-z]{3}/.test(s.slice(w.length));s=s.slice(w.length);
+      if(/^[A-Z]$/.test(w))r.push(w.toLowerCase());
+      else if(w=='y'&&first&&!dom&&next);
+      else if(w=='i'||w=='y')r.push({o:['i','y'],i:w=='y'&&prev&&next?1:0});
+      else if(w=='b'||w=='v')r.push({o:['b','v'],i:w=='v'?1:0});
+      else if(dom)r.push(w);
+      else{const a=/^[iy][aeou]/.test(w)||w.length<4&&/^[iy]/.test(w)?1:0,z=/[iy]$/.test(w)?1:0,iy=c=>({o:['i','y'],i:c=='y'?1:0});if(a)r.push(iy(w[0]));if(w.length>a+z)r.push(w.slice(a,w.length-z));if(z)r.push(iy(w[w.length-1]))}
+    }else{r.push(s[0]);s=s.slice(1)}
+    first=false;
+  }
+  return r;
+}
+const sayJoin=q=>q.map(x=>x.o?x.o[x.i]:x).join('');
+function sayParts(t){
+  t=t.trim().replace(/[.\s]+$/,'');if(!/@|(?<!\p{L})arroba(?!\p{L})/iu.test(t))return[t.replace(/^y\s+/i,'')];
+  t=t.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\s*\barroba\b\s*/g,'@').replace(/\b[iy] griega\b/g,' Y ').replace(/\b[iy] latina\b/g,' I ').replace(/\b(?:uve doble|doble uve|doble u)\b/g,' W ').replace(/\buve\b/g,' V ')
+    .replace(/\s*\bguion bajo\b\s*/g,'_').replace(/\s*\bguion\b\s*/g,'-').replace(/\s*\bpunto\b\s*/g,'.').replace(/@\s*(gmail|hotmail|outlook|yahoo|icloud)\s+(com|es)$/,'@$1.$2');
+  const k=t.indexOf('@'),d=t.slice(k+1).trim(),j=d.lastIndexOf('.');
+  let q=[...sayBits(t.slice(0,k)),'@',...(KNOWNDOM.test(d)||j<0?[d.replace(/\s+/g,'').toLowerCase()]:[...sayBits(d.slice(0,j),true),d.slice(j).replace(/\s+/g,'').toLowerCase()])];
+  q=q.reduce((a,x)=>{if(!x.o&&a.length&&!a[a.length-1].o)a[a.length-1]+=x;else a.push(x);return a},[]);const ds=q.filter(x=>x.o);
+  if(ds.length&&ds.length<7){
+    const a=agenda().l,was=ds.map(x=>x.i),known=()=>{const e=sayJoin(q);return e in a||vip.some(v=>v.e==e)};
+    if(!known()){
+      let all=[[]];for(const x of ds)all=all.flatMap(c=>x.o.map((_,i)=>[...c,i]));
+      const hit=all.filter(c=>{ds.forEach((x,i)=>x.i=c[i]);return known()});ds.forEach((x,i)=>x.i=(hit.length==1?hit[0]:was)[i]);if(hit.length!=1)return q;
+    }
+    return[sayJoin(q)];
+  }
+  return q;
+}
+// La dirección con sus dudas, para elegir con el dedo o el ratón. «done(e)» recibe cómo queda
+function sayPick(p,done,ok){
+  const name=s=>s=='i'?'i latina':s=='y'?'y griega':s;
+  return el('div',{className:'mdub',role:'group',ariaLabel:'Comprueba '+p.e},el('small',{textContent:'¿Está bien escrita? Elige lo correcto:'}),
+    el('div',{},...p.q.map((x,n)=>x.o?el('span',{className:'mopt'},...x.o.map((s,i)=>{const b=el('button',{type:'button',textContent:name(s),ariaPressed:String(x.i==i),onclick:()=>{x.i=i;done(sayJoin(p.q));document.querySelector(`.mdub [data-k="${p.e} ${n} ${i}"]`)?.focus()}});b.dataset.k=p.e+" "+n+" "+i;return b})):el('span',{textContent:x})),
+      el('button',{type:'button',className:'mok',textContent:'Está bien',onclick:ok})));
 }
 function sayMails(o){
   let base=null,skip=false,carry='';
@@ -2683,19 +2745,19 @@ function sayMails(o){
       if(!skip){
         base??=[...o.get()];let items=[...base],tail='',bad='',full_=t;const at=/@|arroba/i;
         if(carry&&(at.test(carry)?!at.test(t)||/^\s*(?:arroba|@)/i.test(t):/^\s*(?:arroba(?!\p{L})|@|punto(?!\p{L})|\.|gui[oó]n(?!\p{L}))/iu.test(t)||/^\s*[\x01-\x03]/.test(sayMarks(t))))full_=carry+' '+t;
-        const flush=()=>{const x=sayAddr(tail);tail='';if(!x)return;const p=o.pick(x);if(!p)bad=x;else{bad='';if(!items.some(y=>y.e.toLowerCase()==p.e.toLowerCase()))items.push(p)}};
+        const flush=()=>{const q=sayParts(tail),x=sayJoin(q);tail='';if(!x)return;let p=o.pick(x);if(p&&q.some(y=>y.o))p={...p,q};if(!p)bad=x;else{bad='';if(!items.some(y=>y.e.toLowerCase()==p.e.toLowerCase()))items.push(p)}};
         for(const c of sayMarks(full_).split(/([\x01-\x03])/)){
           if(c=='\x01')flush();else if(c=='\x02'){if(tail.trim())tail='';else if(bad)bad='';else items.pop()}else if(c=='\x03'){items=[];tail=bad=''}else tail+=c;
         }
-        const x=sayAddr(tail);if(end&&x.includes('@')&&o.pick(x))flush();
-        carry=end?tail.trim():carry;o.set(items,sayAddr(tail),bad,end);
+        const x=sayJoin(sayParts(tail));if(end&&x.includes('@')&&o.pick(x))flush();
+        carry=end?tail.trim():carry;o.set(items,sayJoin(sayParts(tail)),bad,end);
       }
       if(end){base=null;skip=false}
     }};
 }
 function recips(label,l,hint){
-  const box=el('div',{className:'mrec'}),inp=el('input',{type:'text',inputMode:'email',autocomplete:'off',spellcheck:false,ariaLabel:label,placeholder:hint||''}),chips=el('span',{className:'mchips'}),sug=el('div',{className:'msug',hidden:true});inp.setAttribute('autocapitalize','none');
-  const draw=()=>{chips.replaceChildren(...l.map((p,i)=>el('span',{className:'mchip'+(MAILRE.test(p.e)?'':' bad'),title:p.e},el('span',{textContent:p.n||p.e}),ib('close','Quitar '+(p.n||p.e),()=>{voz.hand();l.splice(i,1);touch();draw()}))))};
+  const box=el('div',{className:'mrec'}),inp=el('input',{type:'text',inputMode:'email',autocomplete:'off',spellcheck:false,ariaLabel:label,placeholder:hint||''}),chips=el('span',{className:'mchips'}),sug=el('div',{className:'msug',hidden:true}),dub=el('div',{className:'mdubs'});inp.setAttribute('autocapitalize','none');
+  const draw=()=>{dub.replaceChildren(...l.filter(p=>p.q).map(p=>sayPick(p,e=>{voz.hand();p.e=e;p.n=agenda().l[e]?.n||'';touch();draw()},()=>{delete p.q;draw()})));chips.replaceChildren(...l.map((p,i)=>el('span',{className:'mchip'+(MAILRE.test(p.e)?'':' bad'),title:p.e},el('span',{textContent:p.n||p.e}),ib('close','Quitar '+(p.n||p.e),()=>{voz.hand();l.splice(i,1);touch();draw()}))))};
   const touch=()=>{if(W)W.dirty=true};
   const add=p=>{if(!l.some(x=>x.e.toLowerCase()==p.e.toLowerCase())){l.push({n:p.n,e:p.e});touch()}inp.value='';draw();hints()};
   const clean_=sayAddr;let told='';
@@ -2710,12 +2772,12 @@ function recips(label,l,hint){
   const voz=sayMails({get:()=>l,
     pick(x){if(x.includes('@'))return MAILRE.test(x)?{n:agenda().l[x]?.n||'',e:x}:null;const s=suggest(x,new Set()),s1=s.filter(p=>fold(p.n||'')==fold(x));return s.length==1?s[0]:s1.length==1?s1[0]:null},
     set(items,tail,bad,end){
-      if(items.length!=l.length||items.some((p,i)=>p.e!=l[i].e)){l.splice(0,l.length,...items.map(p=>({n:p.n,e:p.e})));touch();draw()}
+      if(items.length!=l.length||items.some((p,i)=>p.e!=l[i].e)){l.splice(0,l.length,...items.map(p=>({n:p.n,e:p.e,...(p.q&&{q:p.q})})));touch();draw()}
       inp.value=tail;if(tail)inp.dataset.say=1;else delete inp.dataset.say;hints();
       const t=bad?'No he podido añadir «'+bad+'». Repítelo o escribe su dirección.':end&&tail&&!tail.includes('@')&&!suggest(tail,new Set()).length?'No tengo guardado a «'+tail+'». Di o escribe su dirección.':'';if(t&&t!=told)toast(t);told=t;
     }});
   const mic=micBtn('Decir el nombre o la dirección',voz.put);
-  box.append(el('label',{},el('span',{textContent:label})),el('div',{className:'mline'},chips,inp),mic||'',mic?el('small',{className:'msay',textContent:SAYHELP}):'',sug);draw();return{box,commit,inp,hints};
+  box.append(el('label',{},el('span',{textContent:label})),el('div',{className:'mline'},chips,inp),mic||'',mic?el('small',{className:'msay',textContent:SAYHELP}):'',sug,dub);draw();return{box,commit,inp,hints};
 }
 /* Dictado: mientras está encendido va escribiendo lo que oye; se apaga al volver a pulsar */
 let dict_=null;

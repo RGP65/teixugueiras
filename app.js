@@ -2417,12 +2417,12 @@ function vipLine(l){
 }
 async function vipEdit(){
   online();await vipLoad(true);
-  const l=vip.map(v=>({...v})),old=vip.map(v=>v.e),rows=el('div',{className:'vrows'}),sug=el('div',{className:'msug',hidden:true}),err=el('p',{className:'verr',hidden:true});err.setAttribute('role','alert');
+  const l=vip.map(v=>({...v})),old=vip.map(v=>v.e),rows=el('div',{className:'vrows'}),sug=el('div',{className:'msug',hidden:true}),err=el('p',{className:'verr',hidden:true}),now_=el('div',{}),liv=sayLive(now_,()=>voz);err.setAttribute('role','alert');
   const inp=el('input',{type:'text',inputMode:'email',autocomplete:'off',spellcheck:false,placeholder:'Nombre, correo o @empresa.es',ariaLabel:'Añadir un remitente'});inp.setAttribute('autocapitalize','none');
   const fail=t=>{err.textContent=t||'';err.hidden=!t;return!t};
   const nameMic=i=>{const f=i.querySelector('.vname'),b=micBtn('Decir el nombre',t=>{f.value=t.trim().replace(/[.,;]+$/,'').replace(/^./,c=>c.toUpperCase()).slice(0,100);f.dispatchEvent(new Event('input'))});if(b){const s=el('span',{className:'vn'});f.before(s);s.append(f,b)}return i};
-  const draw=()=>{if(dict_&&rows.contains(dict_.b))dict_.stop();rows.replaceChildren(...(l.length?l.map((v,i)=>nameMic(el('div',{className:'r'},el('span',{},el('b',{className:'vmail',textContent:v.e+(v.e[0]=='@'?' (todos los de esa empresa)':'')}),el('small',{textContent:'Nombre y carpeta:'}),el('input',{type:'text',className:'vname',value:v.n||'',maxLength:100,autocomplete:'off',placeholder:'Pon un nombre',ariaLabel:'Nombre y carpeta de '+v.e,oninput:e=>{v.n=e.target.value.replace(/[<>]/g,'')},onkeydown:e=>{e.stopPropagation();if(e.key=='Enter')e.preventDefault()}}),v.q?sayPick(v,e=>{voz.hand();v.e=vipKey(e);draw()},()=>{delete v.q;draw()}):null),ib('close','Quitar '+(v.n||v.e),()=>{voz.hand();l.splice(i,1);draw()})))):[para('Todavía no hay nadie.')]))};
-  const put=p=>{if(!l.some(v=>v.e==p.e))l.unshift(p);inp.value='';fail();hints();draw();rows.querySelector('.vname')?.focus()};
+  const draw=()=>{if(dict_&&rows.contains(dict_.b))dict_.stop();rows.replaceChildren(...(l.length?l.map((v,i)=>nameMic(el('div',{className:'r'},el('span',{},el('b',{className:'vmail',textContent:v.e+(v.e[0]=='@'?' (todos los de esa empresa)':'')}),el('small',{textContent:'Nombre y carpeta:'}),el('input',{type:'text',className:'vname',value:v.n||'',maxLength:100,autocomplete:'off',placeholder:'Pon un nombre',ariaLabel:'Nombre y carpeta de '+v.e,oninput:e=>{v.n=e.target.value.replace(/[<>]/g,'')},onkeydown:e=>{e.stopPropagation();if(e.key=='Enter')e.preventDefault()}}),v.q?sayPick(v,(e,k,x)=>{voz.chose(v,k,x);v.e=vipKey(e);draw()},()=>{voz.okay(v);delete v.q;draw()}):null),ib('close','Quitar '+(v.n||v.e),()=>{voz.hand();l.splice(i,1);draw()})))):[para('Todavía no hay nadie.')]))};
+  const put=p=>{if(!l.some(v=>v.e==p.e))l.unshift(p);inp.value='';liv();fail();hints();draw();rows.querySelector('.vname')?.focus()};
   // Se pueden pegar varias direcciones de golpe
   const commit=()=>{
     const t=inp.value.trim();if(!t)return fail();
@@ -2434,10 +2434,10 @@ async function vipEdit(){
   const hints=()=>{const s=inp.value.trim()?suggest(inp.value,new Set(l.map(v=>v.e))).slice(0,4):[];sug.hidden=!s.length;sug.replaceChildren(...s.map(p=>el('div',{},el('button',{type:'button',className:'mpick',onclick:()=>{voz.hand();put({e:vipKey(p.e),n:p.n});inp.focus()}},el('b',{textContent:p.n||p.e}),p.n?el('small',{textContent:p.e}):null))))};
   const voz=sayMails({get:()=>[...l].reverse(),
     pick(x){if(x.includes('@')){const e=vipKey(x);return vipOk(e)&&!ANYONE.test(e)?{e,n:agenda().l[e]?.n||''}:null}const s=suggest(x,new Set());return s.length==1?{e:vipKey(s[0].e),n:s[0].n}:null},
-    set(items,tail,bad){l.splice(0,l.length,...items.reverse());inp.value=tail;hints();draw();fail(bad?'No he podido añadir «'+bad+'». Repítelo o escríbelo.':'')}});
+    set(items,tail,bad,end,q){liv(q);l.splice(0,l.length,...[...items].reverse());inp.value=tail;hints();draw();fail(bad?'No he podido añadir «'+bad+'». Repítelo o escríbelo.':'')}});
   const mic=micBtn('Decir las direcciones',voz.put);$('dlg').addEventListener('close',()=>{if(dict_&&$('dlg').contains(dict_.b))dict_.stop()},{once:true});
-  inp.oninput=()=>{voz.hand();fail();hints()};inp.onkeydown=e=>{e.stopPropagation();if(e.key=='Enter'&&!e.isComposing){e.preventDefault();commit()}};
-  draw();dialog('Correos preferentes',[para('Ponle a cada uno el nombre que quieras: así se llamará su carpeta en «Archivados». Si quitas a alguien con ✕, se borra su carpeta y sus correos van a la papelera (avisa antes).'),el('div',{className:'vadd'},inp,mic||'',el('button',{type:'button',textContent:'Añadir',onclick:commit}),mic?el('small',{className:'msay',textContent:SAYHELP+' No cambia nada hasta pulsar «Guardar la lista».'}):''),err,sug,rows,
+  inp.oninput=()=>{voz.hand();liv();fail();hints()};inp.onkeydown=e=>{e.stopPropagation();if(e.key=='Enter'&&!e.isComposing){e.preventDefault();commit()}};
+  draw();dialog('Correos preferentes',[para('Ponle a cada uno el nombre que quieras: así se llamará su carpeta en «Archivados». Si quitas a alguien con ✕, se borra su carpeta y sus correos van a la papelera (avisa antes).'),el('div',{className:'vadd'},inp,mic||'',el('button',{type:'button',textContent:'Añadir',onclick:commit}),mic?el('small',{className:'msay',textContent:SAYHELP+' No cambia nada hasta pulsar «Guardar la lista».'}):''),err,sug,now_,rows,
     el('button',{type:'button',className:'pri',textContent:'Guardar la lista',onclick:guard(async()=>{if(!commit())return;l.forEach(v=>{delete v.q;v.n=v.n.replace(/\s+/g,' ').trim()});$('dlg').close();const was=vip.map(v=>({...v})),d=await vipGone(l);if(!d)return toast('No se ha cambiado nada');
       await vipSet(l.filter(v=>was.find(x=>x.e==v.e)?.n!==v.n),old.filter(e=>!l.some(v=>v.e==e)));await vipFolds(l,was);await foldDel(d);if(mbox[1]==':'&&d.some(x=>'L:'+x.id==mbox))mbox='ARCH';if(mode=='mail')await mail()})})],'Cancelar');
 }
@@ -2676,7 +2676,7 @@ function sayAddr(t){
   return t.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\s*\barroba\b\s*/g,'@').replace(/\s*\bguion bajo\b\s*/g,'_').replace(/\s*\bguion\b\s*/g,'-').replace(/\s*\bpunto\b\s*/g,'.').replace(/@(gmail|hotmail|outlook|yahoo|icloud)\s+(com|es)$/,'@$1.$2').replace(/\s+/g,'');
 }
 /* Lo que al oído puede ser dos cosas: i latina o griega, b o v sueltas, 15 o quince. «sayParts» devuelve la dirección en trozos: texto fijo o {o:[opciones],i:la elegida}.
-   Si una sola de las combinaciones es de alguien conocido, es esa y no se pregunta. Diciendo «i griega» o «15 en letras» tampoco */
+   Si una sola de las combinaciones es de alguien conocido, sale ya marcada. Diciendo «i griega» o «15 en letras» no hay duda */
 const NUMS={cero:0,uno:1,dos:2,tres:3,cuatro:4,cinco:5,seis:6,siete:7,ocho:8,nueve:9,diez:10,once:11,doce:12,trece:13,catorce:14,quince:15,dieciseis:16,diecisiete:17,dieciocho:18,diecinueve:19,veinte:20,veintiuno:21,veintidos:22,veintitres:23,veinticuatro:24,veinticinco:25,veintiseis:26,veintisiete:27,veintiocho:28,veintinueve:29,treinta:30,cuarenta:40,cincuenta:50,sesenta:60,setenta:70,ochenta:80,noventa:90,cien:100,ciento:100,doscientos:200,trescientos:300,cuatrocientos:400,quinientos:500,seiscientos:600,setecientos:700,ochocientos:800,novecientos:900,mil:1000};
 const NUMW=Object.fromEntries(Object.entries(NUMS).map(([w,n])=>[n,w]).reverse()),NUM1='(?:\\d{1,3}(?:\\.\\d{3})+(?!\\d)|\\d+|(?:treinta|cuarenta|cincuenta|sesenta|setenta|ochenta|noventa) y (?:uno|dos|tres|cuatro|cinco|seis|siete|ocho|nueve)(?![a-z])|(?:'+Object.keys(NUMS).join('|')+')(?![a-z]))';
 const NUMR=new RegExp('^('+NUM1+'(?:\\s+'+NUM1+')*)(?:\\s+(?:en|con) (letras?|numeros?|cifras?)(?![a-z]))?'),KNOWNDOM=/^(?:gmail|googlemail|hotmail|outlook|yahoo|icloud|live|msn|telefonica|movistar|mundo-r)\./;
@@ -2713,10 +2713,14 @@ function sayBits(s,dom){
   return r;
 }
 const sayJoin=q=>q.map(x=>x.o?x.o[x.i]:x).join('');
+const sayNorm=t=>t.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\s*\barroba\b\s*/g,'@').replace(/\b[iy] griega\b/g,' Y ').replace(/\b[iy] latina\b/g,' I ').replace(/\b(?:uve doble|doble uve|doble u)\b/g,' W ').replace(/\buve\b/g,' V ')
+  .replace(/\s*\bguion bajo\b\s*/g,'_').replace(/\s*\bguion\b\s*/g,'-').replace(/\s*\bpunto\b\s*/g,'.').replace(/@\s*(gmail|hotmail|outlook|yahoo|icloud)\s+(com|es)$/,'@$1.$2');
+/* Una dirección a medias, antes de oír «arroba»: se distingue de un nombre por los números y las letras sueltas */
+const looksAddr=t=>{const s=sayNorm(t).trim();return/\d|[A-Z]|^[a-z]{1,2}(?=\s|$)|\s[^aeoy\s\d](?=\s|$)/.test(s)||/\s/.test(s)&&s.split(/\s+/).length<4&&new RegExp('\\s'+NUM1+'$').test(s)};
+const sayTail=t=>/@|(?<!\p{L})arroba(?!\p{L})/iu.test(t)||!looksAddr(t)?sayParts(t):sayBits(sayNorm(t.trim().replace(/[.\s]+$/,'')));
 function sayParts(t){
   t=t.trim().replace(/[.\s]+$/,'');if(!/@|(?<!\p{L})arroba(?!\p{L})/iu.test(t))return[t.replace(/^y\s+/i,'')];
-  t=t.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\s*\barroba\b\s*/g,'@').replace(/\b[iy] griega\b/g,' Y ').replace(/\b[iy] latina\b/g,' I ').replace(/\b(?:uve doble|doble uve|doble u)\b/g,' W ').replace(/\buve\b/g,' V ')
-    .replace(/\s*\bguion bajo\b\s*/g,'_').replace(/\s*\bguion\b\s*/g,'-').replace(/\s*\bpunto\b\s*/g,'.').replace(/@\s*(gmail|hotmail|outlook|yahoo|icloud)\s+(com|es)$/,'@$1.$2');
+  t=sayNorm(t);
   const k=t.indexOf('@'),d=t.slice(k+1).trim(),j=d.lastIndexOf('.');
   let q=[...sayBits(t.slice(0,k)),'@',...(KNOWNDOM.test(d)||j<0?[d.replace(/\s+/g,'').toLowerCase()]:[...sayBits(d.slice(0,j),true),d.slice(j).replace(/\s+/g,'').toLowerCase()])];
   q=q.reduce((a,x)=>{if(!x.o&&a.length&&!a[a.length-1].o)a[a.length-1]+=x;else a.push(x);return a},[]);const ds=q.filter(x=>x.o);
@@ -2724,43 +2728,57 @@ function sayParts(t){
     const a=agenda().l,was=ds.map(x=>x.i),known=()=>{const e=sayJoin(q);return e in a||vip.some(v=>v.e==e)};
     if(!known()){
       let all=[[]];for(const x of ds)all=all.flatMap(c=>x.o.map((_,i)=>[...c,i]));
-      const hit=all.filter(c=>{ds.forEach((x,i)=>x.i=c[i]);return known()});ds.forEach((x,i)=>x.i=(hit.length==1?hit[0]:was)[i]);if(hit.length!=1)return q;
+      const hit=all.filter(c=>{ds.forEach((x,i)=>x.i=c[i]);return known()});ds.forEach((x,i)=>x.i=(hit.length==1?hit[0]:was)[i]);
     }
-    return[sayJoin(q)];
   }
   return q;
 }
 // La dirección con sus dudas, para elegir con el dedo o el ratón. «done(e)» recibe cómo queda
+const sayOpts=(o,at,f)=>el('span',{className:'mdos'},...o.map((s,i)=>el('button',{type:'button',textContent:{i:'i latina',y:'y griega',I:'I latina',Y:'Y griega'}[s]||s,ariaPressed:String(at==i),onclick:()=>f(i)})));
 function sayPick(p,done,ok){
-  const name=s=>s=='i'?'i latina':s=='y'?'y griega':s;
-  return el('div',{className:'mdub',role:'group',ariaLabel:'Comprueba '+p.e},el('small',{textContent:'¿Está bien escrita? Elige lo correcto:'}),
-    el('div',{},...p.q.map((x,n)=>x.o?el('span',{className:'mopt'},...x.o.map((s,i)=>{const b=el('button',{type:'button',textContent:name(s),ariaPressed:String(x.i==i),onclick:()=>{x.i=i;done(sayJoin(p.q));document.querySelector(`.mdub [data-k="${p.e} ${n} ${i}"]`)?.focus()}});b.dataset.k=p.e+" "+n+" "+i;return b})):el('span',{textContent:x})),
-      el('button',{type:'button',className:'mok',textContent:'Está bien',onclick:ok})));
+  let j=0;
+  return el('div',{className:'mdub',role:'group',ariaLabel:'Comprueba '+p.e},el('small',{textContent:ok?'¿Está bien escrita? Elige lo correcto:':'Elige lo correcto y sigue dictando:'}),
+    el('div',{},...p.q.map(x=>{if(!x.o)return el('span',{textContent:x});const k=j++;return sayOpts(x.o,x.i,i=>{x.i=i;done(sayJoin(p.q),k,x)})}),ok?el('button',{type:'button',className:'mok',textContent:'Está bien',onclick:ok}):null));
 }
+// Dudas de la dirección que se está diciendo. Solo se vuelve a pintar si cambia, para no quitar el botón de debajo del dedo
+function sayLive(host,voz){let sig='';return q=>{const l=q?.some(x=>x.o)?q:null,g=JSON.stringify(l);if(g==sig)return;sig=g;host.replaceChildren(...(l?[sayPick({e:sayJoin(l),q:l},(e,k,x)=>voz().chose(null,k,x))]:[]))}}
 function sayMails(o){
-  let base=null,skip=false,carry='';
+  let base=null,skip=false,carry='',gen=0,last=null;const sel=new Map(),key=(n,j,x)=>n+':'+j+':'+x.o.join('|');
+  // Trozos de una dirección con lo que ya se haya elegido para ella
+  const parts=(t,n)=>{const q=sayTail(t);q.filter(x=>x.o).forEach((x,j)=>{const s=sel.get(key(n,j,x));if(s!=null)x.i=s});return q};
+  const same=(a,b)=>sayJoin(sayTail(b)).toLowerCase().startsWith(sayJoin(sayTail(a)).toLowerCase());
   return{on:()=>!!base,
     // Algo cambiado a mano mientras se dicta: lo ya oído no se vuelve a aplicar encima
-    hand(){carry='';if(base){skip=true;try{dict_?.r?.stop()}catch(e){}}},
+    hand(){carry='';last=null;sel.clear();if(base){skip=true;try{dict_?.r?.stop()}catch(e){}}},
+    // Elegida una opción de una dirección ya puesta (p) o de la que se está diciendo (sin p)
+    chose(p,j,x){
+      if(!p){if(last){sel.set(key(last.n,j,x),x.i);const y=last.q.filter(y=>y.o)[j];if(y)y.i=x.i;o.set(last.items,sayJoin(last.q),'',false,last.q)}}
+      else if(base&&p.g==gen)sel.set(key(p.k,j,x),x.i);else this.hand();
+    },
+    okay(p){if(base&&p.g==gen)sel.set('ok'+p.k,1)},
     put(t,end){
       if(!skip){
-        base??=[...o.get()];let items=[...base],tail='',bad='',full_=t;const at=/@|arroba/i;
-        if(carry&&(at.test(carry)?!at.test(t)||/^\s*(?:arroba|@)/i.test(t):/^\s*(?:arroba(?!\p{L})|@|punto(?!\p{L})|\.|gui[oó]n(?!\p{L}))/iu.test(t)||/^\s*[\x01-\x03]/.test(sayMarks(t))))full_=carry+' '+t;
-        const flush=()=>{const q=sayParts(tail),x=sayJoin(q);tail='';if(!x)return;let p=o.pick(x);if(p&&q.some(y=>y.o))p={...p,q};if(!p)bad=x;else{bad='';if(!items.some(y=>y.e.toLowerCase()==p.e.toLowerCase()))items.push(p)}};
+        const at=/@|arroba/i,start=!base;if(start){base=[...o.get()];gen++}
+        let items=[...base],tail='',bad='',full_=t,n=0;
+        const joined=carry&&(at.test(carry)?!at.test(t)||/^\s*(?:arroba|@)/i.test(t):/^\s*(?:arroba(?!\p{L})|@|punto(?!\p{L})|\.|gui[oó]n(?!\p{L}))/iu.test(t)||looksAddr(carry)&&!same(carry,t)||/^\s*[\x01-\x03]/.test(sayMarks(t)));
+        if(joined)full_=carry+' '+t;else if(start)sel.clear();
+        const flush=()=>{const q=parts(tail,n),x=sayJoin(q);tail='';if(!x)return;let p=o.pick(x);if(p&&!sel.has('ok'+n)&&x.includes('@')&&q.some(y=>y.o))p={...p,q,k:n,g:gen};n++;if(!p)bad=x;else{bad='';if(!items.some(y=>y.e.toLowerCase()==p.e.toLowerCase()))items.push(p)}};
         for(const c of sayMarks(full_).split(/([\x01-\x03])/)){
           if(c=='\x01')flush();else if(c=='\x02'){if(tail.trim())tail='';else if(bad)bad='';else items.pop()}else if(c=='\x03'){items=[];tail=bad=''}else tail+=c;
         }
-        const x=sayJoin(sayParts(tail));if(end&&x.includes('@')&&o.pick(x))flush();
-        carry=end?tail.trim():carry;o.set(items,sayJoin(sayParts(tail)),bad,end);
+        const x=sayJoin(parts(tail,n));if(end&&x.includes('@')&&o.pick(x))flush();
+        const q=parts(tail,n);
+        if(end){carry=tail.trim();const keep=q.filter(x=>x.o).map((x,j)=>[key(0,j,x),x.i]);sel.clear();if(carry)for(const[k,i]of keep)sel.set(k,i)}
+        last=tail.trim()?{items,q,n:end?0:n}:null;o.set(items,sayJoin(q),bad,end,q);
       }
       if(end){base=null;skip=false}
     }};
 }
 function recips(label,l,hint){
-  const box=el('div',{className:'mrec'}),inp=el('input',{type:'text',inputMode:'email',autocomplete:'off',spellcheck:false,ariaLabel:label,placeholder:hint||''}),chips=el('span',{className:'mchips'}),sug=el('div',{className:'msug',hidden:true}),dub=el('div',{className:'mdubs'});inp.setAttribute('autocapitalize','none');
-  const draw=()=>{dub.replaceChildren(...l.filter(p=>p.q).map(p=>sayPick(p,e=>{voz.hand();p.e=e;p.n=agenda().l[e]?.n||'';touch();draw()},()=>{delete p.q;draw()})));chips.replaceChildren(...l.map((p,i)=>el('span',{className:'mchip'+(MAILRE.test(p.e)?'':' bad'),title:p.e},el('span',{textContent:p.n||p.e}),ib('close','Quitar '+(p.n||p.e),()=>{voz.hand();l.splice(i,1);touch();draw()}))))};
+  const box=el('div',{className:'mrec'}),inp=el('input',{type:'text',inputMode:'email',autocomplete:'off',spellcheck:false,ariaLabel:label,placeholder:hint||''}),chips=el('span',{className:'mchips'}),sug=el('div',{className:'msug',hidden:true}),dub=el('div',{className:'mdubs'}),now_=el('div',{className:'mdubs'}),liv=sayLive(now_,()=>voz);inp.setAttribute('autocapitalize','none');
+  const draw=()=>{dub.replaceChildren(...l.filter(p=>p.q).map(p=>sayPick(p,(e,k,x)=>{voz.chose(p,k,x);p.e=e;p.n=agenda().l[e]?.n||'';touch();draw()},()=>{voz.okay(p);delete p.q;draw()})));chips.replaceChildren(...l.map((p,i)=>el('span',{className:'mchip'+(MAILRE.test(p.e)?'':' bad'),title:p.e},el('span',{textContent:p.n||p.e}),ib('close','Quitar '+(p.n||p.e),()=>{voz.hand();l.splice(i,1);touch();draw()}))))};
   const touch=()=>{if(W)W.dirty=true};
-  const add=p=>{if(!l.some(x=>x.e.toLowerCase()==p.e.toLowerCase())){l.push({n:p.n,e:p.e});touch()}inp.value='';draw();hints()};
+  const add=p=>{if(!l.some(x=>x.e.toLowerCase()==p.e.toLowerCase())){l.push({n:p.n,e:p.e});touch()}inp.value='';liv();draw();hints()};
   const clean_=sayAddr;let told='';
   const commit=()=>{const t=clean_(inp.value).replace(/[,;]+$/,'');if(!t)return true;const f=people(t.replace(/;/g,','));if(f.length&&f.every(p=>MAILRE.test(p.e))){f.forEach(add);return true}return false};
   const hints=()=>{
@@ -2768,17 +2786,17 @@ function recips(label,l,hint){
     sug.replaceChildren(...s.map(p=>el('div',{},el('button',{type:'button',className:'mpick',onpointerdown:e=>e.preventDefault(),onclick:()=>{voz.hand();add(p);inp.focus()}},el('b',{textContent:p.n||p.e}),p.n?el('small',{textContent:p.e}):null),
       el('button',{type:'button',className:'ib',title:'Olvidar a '+(p.n||p.e),ariaLabel:'Olvidar a '+(p.n||p.e),onpointerdown:e=>e.preventDefault(),onclick:()=>{const a=agenda(),k=p.e.toLowerCase();delete a.l[k];a.no.push(k);agendaSave();hints()}},ic('close')))));
   };
-  inp.oninput=()=>{voz.hand();if(/[,;]$/.test(inp.value))commit();hints()};inp.onfocus=hints;inp.onblur=()=>{setTimeout(()=>{if(document.activeElement!=inp&&!voz.on()){commit();delete inp.dataset.say;sug.hidden=true}},150)};
+  inp.oninput=()=>{voz.hand();liv();if(/[,;]$/.test(inp.value))commit();hints()};inp.onfocus=hints;inp.onblur=()=>{setTimeout(()=>{if(document.activeElement!=inp&&!voz.on()){commit();delete inp.dataset.say;sug.hidden=true}},150)};
   inp.onkeydown=e=>{if(e.isComposing)return;if(e.key=='Enter'){e.preventDefault();if(!commit()){const b=sug.querySelector('.mpick');b&&inp.value.trim()?b.click():toast('Esa dirección no está completa')}}else if(e.key=='Backspace'&&!inp.value&&l.length){l.pop();touch();draw()}};
   const voz=sayMails({get:()=>l,
     pick(x){if(x.includes('@'))return MAILRE.test(x)?{n:agenda().l[x]?.n||'',e:x}:null;const s=suggest(x,new Set()),s1=s.filter(p=>fold(p.n||'')==fold(x));return s.length==1?s[0]:s1.length==1?s1[0]:null},
-    set(items,tail,bad,end){
-      if(items.length!=l.length||items.some((p,i)=>p.e!=l[i].e)){l.splice(0,l.length,...items.map(p=>({n:p.n,e:p.e,...(p.q&&{q:p.q})})));touch();draw()}
+    set(items,tail,bad,end,q){
+      liv(q);if(items.length!=l.length||items.some((p,i)=>p.e!=l[i].e||!p.q!=!l[i].q)){l.splice(0,l.length,...items.map(p=>({n:p.n,e:p.e,...(p.q&&{q:p.q,k:p.k,g:p.g})})));touch();draw()}
       inp.value=tail;if(tail)inp.dataset.say=1;else delete inp.dataset.say;hints();
-      const t=bad?'No he podido añadir «'+bad+'». Repítelo o escribe su dirección.':end&&tail&&!tail.includes('@')&&!suggest(tail,new Set()).length?'No tengo guardado a «'+tail+'». Di o escribe su dirección.':'';if(t&&t!=told)toast(t);told=t;
+      const t=bad?'No he podido añadir «'+bad+'». Repítelo o escribe su dirección.':end&&tail&&!tail.includes('@')&&!/^[a-z]{0,3}$|\d/.test(tail)&&!suggest(tail,new Set()).length?'No tengo guardado a «'+tail+'». Di o escribe su dirección.':'';if(t&&t!=told)toast(t);told=t;
     }});
   const mic=micBtn('Decir el nombre o la dirección',voz.put);
-  box.append(el('label',{},el('span',{textContent:label})),el('div',{className:'mline'},chips,inp),mic||'',mic?el('small',{className:'msay',textContent:SAYHELP}):'',sug,dub);draw();return{box,commit,inp,hints};
+  box.append(el('label',{},el('span',{textContent:label})),el('div',{className:'mline'},chips,inp),mic||'',mic?el('small',{className:'msay',textContent:SAYHELP}):'',sug,now_,dub);draw();return{box,commit,inp,hints};
 }
 /* Dictado: mientras está encendido va escribiendo lo que oye; se apaga al volver a pulsar */
 let dict_=null;
@@ -2809,23 +2827,61 @@ async function dictate(b,put){
     try{d.s?x.start(d.s.getAudioTracks()[0]):x.start()}catch(e){try{x.start()}catch(e2){d.stop();toast('No se ha podido escuchar.')}}
   };go_();
 }
-// Mete lo dictado donde estaba el cursor, con sus espacios y mayúsculas
-function dictTo(area,changed){
-  let a=null,z='';
-  return(t,end)=>{
-    if(a==null){const s=area.selectionStart??area.value.length;a=area.value.slice(0,s);z=area.value.slice(area.selectionEnd??s)}
-    let x=written(t.trim());if(!a||/[.!?\n]\s*$/.test(a))x=x.replace(/^\p{Ll}/u,c=>c.toUpperCase());if(a&&!/\s$/.test(a)&&!/^[.,;:\n]/.test(x))x=' '+x;if(z&&!/^\s/.test(z)&&!/\s$/.test(x))x+=' ';
-    area.value=a+x+z;area.setSelectionRange((a+x).length,(a+x).length);area.dispatchEvent(new Event('input'));if(end)a=null;
+/* Lo dictado en el asunto y en el texto: números (15 o quince) y letras sueltas (i o y, b o v) que se pueden escribir de dos formas */
+const ACC={dieciseis:'dieciséis',veintidos:'veintidós',veintitres:'veintitrés',veintiseis:'veintiséis'},inProse=n=>{const w=n in NUMW?NUMW[n]:n<100?NUMW[n-n%10]+' y '+NUMW[n%10]:'';return ACC[w]||w};
+const plain=s=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+const PNUM='(?:(?:treinta|cuarenta|cincuenta|sesenta|setenta|ochenta|noventa) y (?:uno|dos|tres|cuatro|cinco|seis|siete|ocho|nueve)|'+Object.keys(NUMS).flatMap(w=>ACC[w]?[ACC[w],w]:[w]).join('|')+')(?!\\p{L})';
+const PNUMS=new RegExp('(?<!\\p{L})'+PNUM+'(?: '+PNUM+')*','giu'),PDIG=/(?<![\d\p{L}]|\d[.,:\/-])\d{1,4}(?![\d\p{L}%ºª]|[.,:\/-]\d)/gu,PLET=/(?<![\p{L}\d])(?:[ibv](?![\p{L}\d'’])|[iy](?=\p{L}{0,3}\d)|y(?=\s*[.,;:!?)]))/giu;
+const sayPlain=t=>t.replace(/(?<!\p{L})[iy] griega(?!\p{L})/giu,'y').replace(/(?<!\p{L})[iy] latina(?!\p{L})/giu,'i')
+  .replace(new RegExp('(?<![\\p{L}\\d])('+PNUM+'(?: '+PNUM+')*|\\d+) (?:en|con) (letras?|n[uú]meros?|cifras?)(?!\\p{L})','giu'),(m,a,b)=>{const d=/\d/.test(a);return/^l/i.test(b)?d?inProse(+a)||a:a:d?a:sayNum(plain(a),'n')[0]});
+function sayDoubts(x,end){
+  const r=[],up=(w,s)=>!s||/[.!?\n]\s*$/.test(x.slice(0,s))?w.replace(/^\p{Ll}/u,c=>c.toUpperCase()):w,add=(m,o,i)=>r.push({s:m.index,len:m[0].length,o,i});
+  for(const m of x.matchAll(PDIG)){const w=m[0][0]!='0'||m[0]=='0'?inProse(+m[0]):'';if(w)add(m,[m[0],up(w,m.index)],0)}
+  for(const m of x.matchAll(PNUMS)){const w=plain(m[0]);if(w=='uno')continue;const d=sayNum(w,'n')[0];add(m,[d,m[0]],1)}
+  const let_=m=>{const c=m[0][0],C=c!=c.toLowerCase(),v=/[bv]/i.test(c)?['b','v']:['i','y'],l=C?v.map(y=>y.toUpperCase()):v;r.push({s:m.index,len:1,o:l,i:l.indexOf(c)})};
+  for(const m of x.matchAll(PLET))let_(m);
+  const z=end&&x.match(/(?<![\p{L}\d])y\s*$/iu);if(z)let_(z);
+  return r.sort((a,b)=>a.s-b.s);
+}
+// Mete lo dictado donde estaba el cursor, con sus espacios y mayúsculas. En «host» salen las dudas, para elegir
+function dictTo(area,host){
+  let a=null,z='',lx='',lt='',val=area.value,own=false,live=[],done=[],cur=[],sig='';const sel=new Map(),hid=new Set();
+  const write_=(v,c)=>{area.value=v;if(c!=null)area.setSelectionRange(c,c);moved();own=true;area.dispatchEvent(new Event('input'));own=false};
+  // Al cambiar el texto, las dudas de antes se mueven con él; si se ha tocado la propia palabra, desaparecen
+  const moved=()=>{const b=val,n=area.value;if(b==n)return;let p=0,s=0;const m=Math.min(b.length,n.length);while(p<m&&b[p]==n[p])p++;while(s<m-p&&b[b.length-1-s]==n[n.length-1-s])s++;
+    done=done.filter(d=>d.s+d.len<=p||d.s>=b.length-s).map(d=>d.s+d.len<=p?d:{...d,s:d.s+n.length-b.length}).filter(d=>n.substr(d.s,d.len)==d.o[d.i]);val=n};
+  const choose=(d,i)=>{
+    if(live.includes(d)){sel.set(d.k,i);return put(lt,false)}
+    const v=area.value,w=d.o[i],e=d.s+d.len,df=w.length-d.len;
+    if(a!=null){if(e<=a.length)a=a.slice(0,d.s)+w+a.slice(e);else{const q=d.s-(a+lx).length;if(q>=0)z=z.slice(0,q)+w+z.slice(q+d.len)}}
+    done=done.map(x=>x==d?{...d,i,len:w.length}:x.s>d.s?{...x,s:x.s+df}:x);val=v.slice(0,d.s)+w+v.slice(e);write_(val,val.length-(v.length-Math.max(area.selectionEnd,e)));draw();
   };
+  const draw=()=>{
+    if(!host)return;const l=cur=[...done,...live].sort((x,y)=>y.s-x.s),v=area.value,ctx=d=>[(v.slice(0,d.s).match(/(?:\S+\s+){0,2}\S*$/)||[''])[0].replace(/\s+/g,' '),(v.slice(d.s+d.len).match(/^\S*(?:\s+\S+)?/)||[''])[0].replace(/\s+/g,' ')];
+    const g=JSON.stringify(l.map(d=>[d.s,d.o,d.i,ctx(d)]));if(g==sig)return;sig=g;
+    host.replaceChildren(...(l.length?[el('div',{className:'mdub mprose',role:'group',ariaLabel:'Dudas de lo dictado'},el('div',{className:'mhead'},el('small',{textContent:'Esto se puede escribir de dos formas. Elige la correcta:'}),el('button',{type:'button',className:'mok',textContent:'Está bien',onclick:()=>{live.forEach(d=>hid.add(d.k));live=[];done=[];draw()}})),
+      ...l.map((d,n)=>{const[b,c]=ctx(d);return el('div',{},b?el('span',{textContent:b.trimEnd()}):null,sayOpts(d.o,d.i,i=>choose(cur[n],i)),c?el('span',{textContent:c.trimStart()}):null)}))]:[]));
+  };
+  area.addEventListener('input',()=>{if(!own){moved();draw()}});
+  const put=(t,end)=>{
+    lt=t;if(a==null){const s=area.selectionStart??area.value.length;a=area.value.slice(0,s);z=area.value.slice(area.selectionEnd??s);sel.clear();hid.clear()}
+    let x=written(sayPlain(t.trim()));if(!a||/[.!?\n]\s*$/.test(a))x=x.replace(/^\p{Ll}/u,c=>c.toUpperCase());if(a&&!/\s$/.test(a)&&!/^[.,;:\n]/.test(x))x=' '+x;if(z&&!/^\s/.test(z)&&!/\s$/.test(x))x+=' ';
+    const seen={};let out='',at=0;live=[];
+    for(const d of sayDoubts(x,end)){
+      const o=d.o.join('|');d.k=o+'#'+(seen[o]=(seen[o]||0)+1);const i=sel.get(d.k);out+=x.slice(at,d.s);at=d.s+d.len;if(i!=null)d.i=i;const w=d.o[d.i];if(!hid.has(d.k))live.push({...d,s:a.length+out.length,len:w.length});out+=w;
+    }
+    lx=out+x.slice(at);write_(a+lx+z,(a+lx).length);if(end){done.push(...live);live=[];a=null}draw();
+  };
+  return put;
 }
 function write(){
   if(!W)return mail();const w=W,n=begin('write',()=>W?write():mail());crumbs(w.thread&&w.reply?'Responder':'Correo nuevo');shown=[];lastPaint=null;$('cols').hidden=true;$('list').replaceChildren();say('');counts();agendaFill();
   const to=recips('Para',w.to,'Nombre o dirección'),cc=recips('Copia',w.cc),bcc=recips('Oculta',w.bcc),more_=el('button',{type:'button',className:'mcc',textContent:'Copia / Oculta',title:'Añadir copia o copia oculta',onclick:()=>{cc.box.hidden=bcc.box.hidden=false;more_.hidden=true}});
   cc.box.hidden=!w.cc.length;bcc.box.hidden=!w.bcc.length;more_.hidden=!cc.box.hidden&&!bcc.box.hidden;
-  const sub=el('input',{value:w.subject,ariaLabel:'Asunto',oninput:()=>{w.subject=sub.value;w.dirty=true}}),smic=micBtn('Dictar el asunto',dictTo(sub));
+  const sub=el('input',{value:w.subject,ariaLabel:'Asunto',oninput:()=>{w.subject=sub.value;w.dirty=true}}),sdub=el('div',{className:'mdubs'}),adub=el('div',{className:'mdubs'}),smic=micBtn('Dictar el asunto',dictTo(sub,sdub));
   const grow=()=>{const y=$('scroll').scrollTop;area.style.height='auto';area.style.height=Math.max(PC?260:190,area.scrollHeight+4)+'px';$('scroll').scrollTop=y};
   const area=el('textarea',{value:w.body,ariaLabel:'Mensaje',placeholder:'Escribe aquí, o pulsa Dictar y habla',spellcheck:true,oninput:()=>{w.body=area.value;w.dirty=true;grow()}});area.lang='es';
-  const mic=micBtn('Dictar el mensaje',dictTo(area));if(mic){mic.classList.replace('ib','mb');mic.append(el('span',{textContent:'Dictar'}));new MutationObserver(()=>{mic.lastChild.textContent=mic.classList.contains('on')?'Parar':'Dictar'}).observe(mic,{attributes:true,attributeFilter:['class']})}
+  const mic=micBtn('Dictar el mensaje',dictTo(area,adub));if(mic){mic.classList.replace('ib','mb');mic.append(el('span',{textContent:'Dictar'}));new MutationObserver(()=>{mic.lastChild.textContent=mic.classList.contains('on')?'Parar':'Dictar'}).observe(mic,{attributes:true,attributeFilter:['class']})}
   const files=el('div',{className:'matt'}),drawF=()=>{files.hidden=!w.files.length;files.replaceChildren(...w.files.map((f,i)=>el('button',{type:'button',title:'Quitar '+f.name,onclick:()=>{w.files.splice(i,1);w.dirty=true;drawF()}},ic('clip'),el('span',{},el('b',{textContent:f.name}),el('small',{textContent:size(f.size)})),ic('close'))))};drawF();
   const pickF=el('input',{type:'file',multiple:true,hidden:true,onchange:guard(()=>{const l=[...pickF.files];pickF.value='';fits([...w.files,...l]);w.files.push(...l);w.dirty=true;drawF()})});
   const ready=()=>{dict_?.stop();for(const r of[to,cc,bcc])if(!r.commit()){r.inp.focus();throw Error('la dirección «'+r.inp.value.trim()+'» no está completa')}};
@@ -2839,8 +2895,8 @@ function write(){
     }finally{busy='';$('job').hidden=true;form.inert=false}
     meet(all,Date.now(),true);agendaSave();if(W==w)W=null;if(n==seq)await(pos>0?step(-1):mail());toast('Correo enviado a '+all.map(nameOf).slice(0,3).join(', ')+(all.length>3?' y '+(all.length-3)+' más':''));
   },'pri');
-  const form=el('div',{className:'mform'},to.box,more_,cc.box,bcc.box,el('div',{className:'mrec'},el('label',{},el('span',{textContent:'Asunto'})),el('div',{className:'mline'},sub),smic),
-    el('div',{className:'mtools'},send,mic,mbtn('clip','Adjuntar',()=>pickF.click())),area,files,pickF,
+  const form=el('div',{className:'mform'},to.box,more_,cc.box,bcc.box,el('div',{className:'mrec'},el('label',{},el('span',{textContent:'Asunto'})),el('div',{className:'mline'},sub),smic,sdub),
+    el('div',{className:'mtools'},send,mic,mbtn('clip','Adjuntar',()=>pickF.click())),adub,area,files,pickF,
     w.quote?el('details',{},el('summary',{textContent:'Mensaje anterior'}),el('label',{className:'c'},el('input',{type:'checkbox',checked:w.keep,onchange:e=>{w.keep=e.target.checked}}),' Incluirlo al final'),el('pre',{textContent:w.quote})):null,
     el('div',{className:'mtools'},mbtn('check','Guardar borrador',async()=>{ready();await draftSave()}),mbtn('trash','Descartar',async()=>{if(w.dirty&&!await ask('¿Descartar este correo?',w.draft?'Se pierden los cambios. El borrador guardado sigue en Borradores.':'Se pierde lo que has escrito.',[['Descartar',true]]))return;dict_?.stop();W=null;await(pos>0?step(-1):mail())})));
   $('extra').replaceChildren(form);$('scroll').scrollTop=0;grow();

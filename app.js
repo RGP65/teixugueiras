@@ -2746,6 +2746,8 @@ const install_=el('button',{className:'inst',hidden:true,textContent:'Instalar e
 addEventListener('beforeinstallprompt',e=>{if(PC)return;e.preventDefault();install_.hidden=false;install_.onclick=guard(async()=>{install_.hidden=true;await e.prompt()})});
 addEventListener('appinstalled',()=>{install_.hidden=true;toast('Instalada. Ábrela desde su icono.')});
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+/* En el PC, si el programa no está en marcha, el navegador enseña la última copia guardada, que puede ser antigua */
+if(PC)fetch('/pc/vivo',{method:'POST',headers:{'X-AppDrive':'1'}}).catch(()=>dialog('Puede que esta copia sea antigua',[para('La has abierto desde el navegador, y así sale la última copia guardada en este ordenador. Pueden faltar mejoras.'),para('Ciérrala y ábrela con el icono Teixugueiras_Drive del escritorio.')],'Seguir con esta copia'));
 try{const t=JSON.parse(sessionStorage.tk||'null');if(t&&t.client==cfg.client&&t.expires>Date.now()){token=t.token;expires=t.expires;mailOn=!!t.mail;$('login').hidden=true}}catch(e){}
 if(!navigator.onLine)guard(saved)();
 else if(valid())guard(start)();

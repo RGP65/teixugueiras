@@ -2578,7 +2578,7 @@ function mbody(m,box,to,cc){
 }
 /* EN PRUEBAS: mandar un correo a WhatsApp. Oculto salvo en los aparatos donde se abra la app una vez con ?whatsapp=1 (con ?whatsapp=0 se quita).
    WhatsApp no deja elegir el grupo ni enviar desde fuera: se abre con el texto puesto y el usuario elige y envía */
-const waTest=()=>{const v=new URLSearchParams(location.search).get('whatsapp');try{if(v=='1')localStorage.waTest='1';else if(v=='0')localStorage.removeItem('waTest');return localStorage.waTest=='1'}catch(e){return v=='1'}};
+const waTest=()=>{const v=new URLSearchParams(location.search).get('whatsapp');try{if(v=='1')localStorage.waTest='1';else if(v=='0')localStorage.removeItem('waTest');return localStorage.waTest=='1'}catch(e){return v=='1'}};waTest();
 const waText=x=>[x.subject.trim()&&'*'+x.subject.trim().replace(/\*/g,'')+'*',x.from?'De: '+x.from:null,'',x.body.replace(/\r/g,'').replace(/[ \t]+$/gm,'').replace(/\n{3,}/g,'\n\n').trim(),x.names.length&&'\nAdjuntos: '+x.names.join(', ')].filter(s=>s!==0&&s!=null&&s!==false).join('\n').trim();
 // Windows no admite direcciones de más de unos 2.000 caracteres: el texto largo va copiado, para pegarlo
 const waLink=t=>{const u='whatsapp://send?text='+encodeURIComponent(t);return PC&&u.length>1900?'whatsapp://':u};

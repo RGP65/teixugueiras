@@ -2662,7 +2662,50 @@ async function mailFiles(l){
   const files=r.ok.map(x=>x[1]);if(W?.dirty&&await ask('Tienes un correo a medias','¿Dónde pongo '+count(files.length,'el archivo','los archivos').replace(/^1 /,'')+'?',[['En ese correo',true],['En uno nuevo',false]])){fits([...W.files,...files]);W.files.push(...files);return write()}
   fits(files);return compose({files,subject:files.length==1?files[0].name.replace(/\.\w+$/,''):''});
 }
-const MAXM=25e6,fits=l=>{const n=l.reduce((s,f)=>s+f.size,0);if(n>MAXM*.73)throw Error('los adjuntos ocupan '+size(n)+' y Gmail no admite más de unos 18 MB por correo')};
+/* Adjuntar a un correo: se abre en EDIFICIO y se puede marcar en varias carpetas; lo del propio aparato, con su botón */
+async function attach(w,local){
+  dict_?.stop();let all=null,fail='';
+  try{
+    if(!root)throw Error('pulsa Conectar');
+    toast('Leyendo tus carpetas…');const m=$('msg'),was=[m.className,[...m.childNodes],m.hidden],at=seq,l=await everything();
+    if(at!=seq)return $('toast').hidden=true;m.className=was[0];m.replaceChildren(...was[1]);m.hidden=was[2];all=[...l,...outside];
+  }catch(e){fail=e.message}
+  $('toast').hidden=true;
+  const own=mbtn('pc',PC?'Elegir de este ordenador':'Elegir de este dispositivo',()=>{$('dlg').close();local()},'aown');
+  if(!all)return dialog('Adjuntar archivos',[para('No se puede abrir Drive: '+fail+'.'),own],'Cancelar');
+  const marked=new Map(),last=f=>f.trail[f.trail.length-1].id,byName=(a,b)=>ESN.compare(a.name,b.name),top_={id:root.id,name:root.name},apart=APART.map(apartDir).filter(Boolean),far=new Set([...apart,...links].map(d=>d.id));
+  const can=f=>{try{source(target(f));return true}catch(e){return false}},isLinkDir=f=>f.shortcutDetails?.targetMimeType==FOLDER;
+  let at=[top_];
+  const box=el('div',{className:'pcl apick'}),where_=el('div',{className:'awhere'}),q=el('input',{type:'search',ariaLabel:'Buscar por nombre',oninput:()=>draw()}),sum=el('p',{className:'muted asum'});
+  const go_=t=>{at=t;q.value='';box.scrollTop=0;draw();watch_('att',at.length>1&&(()=>{if($('dlg').open&&box.isConnected)go_(at.slice(0,-1))}))};
+  const dirRow=(d,i='folder')=>el('button',{type:'button',className:'cmd',onclick:()=>go_([...at,{id:d.id,name:d.name}])},ic(i),el('span',{textContent:d.name}));
+  const fileRow=(f,path)=>{const ok=can(f),c=el('input',{type:'checkbox',checked:marked.has(f.id),disabled:!ok,ariaLabel:'Marcar '+f.name,onchange:()=>{c.checked?marked.set(f.id,f):marked.delete(f.id);tell()}});
+    return el('label',{className:'r'},c,picture(f),el('span',{},f.name,el('small',{textContent:[ok?gtype(f)?'irá en PDF':size(f.size):'solo se abre en Google Drive',when(f.modifiedTime),path].filter(Boolean).join(' · ')})))};
+  const add=btn('',async()=>{
+    const l=[...marked.values()];fits([...w.files,...l.map(f=>({size:+f.size||0}))]);
+    const r=await run('Preparando los adjuntos',l,async f=>{const x=await download(f);return new File([x.blob],x.name,{type:x.mimeType})},2);if(r.stopped||W!=w)return;
+    const files=r.ok.map(x=>x[1]);fits([...w.files,...files]);if(files.length){w.files.push(...files);w.dirty=true;w.paint?.()}
+    if(r.bad.length)throw Error('no se ha podido adjuntar «'+r.bad[0][0].name+'»: '+r.bad[0][1].message);
+  });add.className='pri';
+  const tell=()=>{const l=[...marked.values()],n=l.length,b=[...w.files,...l].reduce((s,f)=>s+(+f.size||0),0),big=b>MAXM*.73;add.textContent=n?'Adjuntar '+count(n,'archivo','archivos'):'Marca lo que quieras adjuntar';add.disabled=!n||big;
+    sum.textContent=big?'Ocupan '+size(b)+' y Gmail no admite más de unos 17 MB por correo. Desmarca alguno.':n?l.slice(0,3).map(f=>f.name).join(', ')+(n>3?' y '+(n-3)+' más':''):''};
+  function draw(){
+    const cur=at[at.length-1],home_=at.length==1,t=fold(q.value).split(/\s+/).filter(Boolean);q.placeholder='Buscar en '+cur.name;
+    where_.replaceChildren(...at.flatMap((d,i)=>[i?el('i',{textContent:'›'}):null,i<at.length-1?el('button',{type:'button',textContent:d.name,onclick:()=>go_(at.slice(0,i+1))}):el('strong',{textContent:d.name})]).filter(Boolean));
+    if(t.length){
+      const l=all.filter(f=>!isDir(f)&&!isLinkDir(f)&&(home_?f.trail[0].id==root.id&&!f.trail.some(d=>far.has(d.id)):f.trail.some(d=>d.id==cur.id))&&t.every(x=>fold(f.name).includes(x))).sort(SORT.date);
+      box.replaceChildren(...l.slice(0,150).map(f=>fileRow(f,f.trail.slice(1).map(d=>d.name).join(' › '))));
+      if(l.length>150)box.append(para('Hay '+count(l.length-150,'más','más')+'. Escribe algo más para acortar la lista.'));
+      if(!l.length)box.append(para('Ningún archivo de '+cur.name+' se llama así.'+(home_&&far.size?' Para buscar en otra carpeta, entra antes en ella.':'')));return;
+    }
+    const here_=all.filter(f=>last(f)==cur.id&&!isLinkDir(f)),dirs=here_.filter(d=>isDir(d)&&!(home_&&far.has(d.id))).sort(byName),files=here_.filter(f=>!isDir(f)).sort(byName),more=home_?[...apart,...links]:[];
+    box.replaceChildren(...(home_?[]:[el('button',{type:'button',className:'cmd',onclick:()=>go_(at.slice(0,-1))},ic('up'),el('span',{textContent:'Volver a '+at[at.length-2].name}))]),...dirs.map(d=>dirRow(d)),...files.map(f=>fileRow(f)),...(more.length?[el('small',{className:'asep',textContent:'Otras carpetas'}),...more.map(d=>dirRow(d))]:[]));
+    if(!here_.length&&!more.length)box.append(para('Esta carpeta está vacía.'));
+  }
+  draw();tell();dialog('Adjuntar archivos',[where_,q,box,sum,add,own],'Cancelar');
+  const d=$('dlg'),end=()=>{if(d.open)return;d.removeEventListener('close',end);watch_('att')};d.addEventListener('close',end);
+}
+const MAXM=25e6,fits=l=>{const n=l.reduce((s,f)=>s+f.size,0);if(n>MAXM*.73)throw Error('los adjuntos ocupan '+size(n)+' y Gmail no admite más de unos 17 MB por correo')};
 /* Direcciones dictadas: se separan al decir «siguiente» o cuando una acaba en «punto com» y empieza otra. «Borra el último» quita la última y «empieza de nuevo» las quita todas.
    Lo oído se vuelve a leer entero cada vez, partiendo de la lista que había al empezar: así da igual que el reconocedor se corrija sobre la marcha */
 const SAYHELP='Di «siguiente» entre una dirección y otra, «borra el último» o «empieza de nuevo». Si algo se puede escribir de dos formas (i o y, 15 o quince), podrás elegir.';
@@ -2882,7 +2925,7 @@ function write(){
   const grow=()=>{const y=$('scroll').scrollTop;area.style.height='auto';area.style.height=Math.max(PC?260:190,area.scrollHeight+4)+'px';$('scroll').scrollTop=y};
   const area=el('textarea',{value:w.body,ariaLabel:'Mensaje',placeholder:'Escribe aquí, o pulsa Dictar y habla',spellcheck:true,oninput:()=>{w.body=area.value;w.dirty=true;grow()}});area.lang='es';
   const mic=micBtn('Dictar el mensaje',dictTo(area,adub));if(mic){mic.classList.replace('ib','mb');mic.append(el('span',{textContent:'Dictar'}));new MutationObserver(()=>{mic.lastChild.textContent=mic.classList.contains('on')?'Parar':'Dictar'}).observe(mic,{attributes:true,attributeFilter:['class']})}
-  const files=el('div',{className:'matt'}),drawF=()=>{files.hidden=!w.files.length;files.replaceChildren(...w.files.map((f,i)=>el('button',{type:'button',title:'Quitar '+f.name,onclick:()=>{w.files.splice(i,1);w.dirty=true;drawF()}},ic('clip'),el('span',{},el('b',{textContent:f.name}),el('small',{textContent:size(f.size)})),ic('close'))))};drawF();
+  const files=el('div',{className:'matt'}),drawF=()=>{files.hidden=!w.files.length;files.replaceChildren(...w.files.map((f,i)=>el('button',{type:'button',title:'Quitar '+f.name,onclick:()=>{w.files.splice(i,1);w.dirty=true;drawF()}},ic('clip'),el('span',{},el('b',{textContent:f.name}),el('small',{textContent:size(f.size)})),ic('close'))))};drawF();w.paint=drawF;
   const pickF=el('input',{type:'file',multiple:true,hidden:true,onchange:guard(()=>{const l=[...pickF.files];pickF.value='';fits([...w.files,...l]);w.files.push(...l);w.dirty=true;drawF()})});
   const ready=()=>{dict_?.stop();for(const r of[to,cc,bcc])if(!r.commit()){r.inp.focus();throw Error('la dirección «'+r.inp.value.trim()+'» no está completa')}};
   const send=mbtn('send','Enviar',async()=>{
@@ -2896,7 +2939,7 @@ function write(){
     meet(all,Date.now(),true);agendaSave();if(W==w)W=null;if(n==seq)await(pos>0?step(-1):mail());toast('Correo enviado a '+all.map(nameOf).slice(0,3).join(', ')+(all.length>3?' y '+(all.length-3)+' más':''));
   },'pri');
   const form=el('div',{className:'mform'},to.box,more_,cc.box,bcc.box,el('div',{className:'mrec'},el('label',{},el('span',{textContent:'Asunto'})),el('div',{className:'mline'},sub),smic,sdub),
-    el('div',{className:'mtools'},send,mic,mbtn('clip','Adjuntar',()=>pickF.click())),adub,area,files,pickF,
+    el('div',{className:'mtools'},send,mic,mbtn('clip','Adjuntar',()=>attach(w,()=>pickF.click()))),adub,area,files,pickF,
     w.quote?el('details',{},el('summary',{textContent:'Mensaje anterior'}),el('label',{className:'c'},el('input',{type:'checkbox',checked:w.keep,onchange:e=>{w.keep=e.target.checked}}),' Incluirlo al final'),el('pre',{textContent:w.quote})):null,
     el('div',{className:'mtools'},mbtn('check','Guardar borrador',async()=>{ready();await draftSave()}),mbtn('trash','Descartar',async()=>{if(w.dirty&&!await ask('¿Descartar este correo?',w.draft?'Se pierden los cambios. El borrador guardado sigue en Borradores.':'Se pierde lo que has escrito.',[['Descartar',true]]))return;dict_?.stop();W=null;await(pos>0?step(-1):mail())})));
   $('extra').replaceChildren(form);$('scroll').scrollTop=0;grow();

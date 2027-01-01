@@ -426,7 +426,7 @@ function step(d){const e=hist[pos+d];if(!e)return;pos+=d;track();return quiet(e.
 const reload=async()=>{tree=null;keepScope();if(current)await quiet(current)};
 const MAILS=['mail','read','write'];
 function buttons(){
-  document.body.classList.toggle('mailing',MAILS.includes(mode));for(const i of['mailb','d_mail'])$(i)?.classList.toggle('on',MAILS.includes(mode));
+  document.body.classList.toggle('mailing',MAILS.includes(mode));$('d_mail')?.classList.toggle('on',MAILS.includes(mode));$('mailb')?.classList.toggle('on',MAILS.includes(mode)&&!(mode!='write'&&mbox=='VIP'&&!mq));
   $('back').disabled=pos<1;$('fwd').disabled=pos>=hist.length-1;$('up').disabled=!root||mode=='folder'&&stack.length<2;
   $('view').replaceChildren(ic(cfg.grid?'list':'grid'));$('det').classList.toggle('on',!!cfg.info);
   document.querySelectorAll('#side>.go').forEach(b=>b.classList.toggle('on',!!b.dataset.k&&b.dataset.k==(mode=='folder'?stack.length==1&&here().id==root?.id?'home':'pin'+here()?.id:/mail|read/.test(mode)&&mbox=='VIP'&&!mq?'vip':mode)));spots();
@@ -2764,7 +2764,7 @@ $('ham').onclick=()=>{if(wide())toggle('noside',false)();else openMenu()};$('sha
 $('exit').append(ic('power'),el('span',{textContent:'Salir'}));$('exit').onclick=guard(quit);
 $('mic').append(ic('mic'));$('mic').onclick=guard(voice);
 {const b=el('button',{id:'vgo',className:'go',title:'Busca hablando: di lo que necesitas y pulsa Buscar',onclick:guard(()=>{drawer(false);voice()})},el('b',{className:'dot'},ic('mic')),el('span',{},el('strong',{textContent:'Búsqueda por voz'}),el('small',{textContent:'Dilo y lo encuentra'})),el('em',{textContent:'★ TOP'}));b.setAttribute('role','menuitem');$('menubar').prepend(b);
-  const m=el('button',{id:'mailb',className:'go',title:'Leer y enviar el correo de la comunidad',onclick:guard(()=>{drawer(false);return mailGo()})},ic('mail'),el('span',{textContent:'Correo'}),el('b',{className:'mnum',hidden:true}));m.setAttribute('role','menuitem');b.after(m)}
+  const m=el('button',{id:'mailb',className:'go',title:'Leer y enviar el correo de la comunidad',onclick:guard(()=>{drawer(false);return mailGo()})},ic('mail'),el('span',{textContent:'Correo'}),el('b',{className:'mnum',hidden:true}));m.setAttribute('role','menuitem');$('menubar').append(m)} // Debajo de Ayuda, justo encima de «Correos preferentes»
 let timer;$('q').oninput=()=>{clearTimeout(timer);timer=setTimeout(guard(()=>search()),300)};
 $('q').onkeydown=e=>{if(e.key!='Enter'||e.isComposing)return;clearTimeout(timer);if(!PC)$('q').blur();guard(()=>search())()};
 addEventListener('focus',()=>{freshDirs(6e4).catch(()=>{});mailCount()});

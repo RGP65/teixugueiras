@@ -13,11 +13,11 @@ const EXPORT={document:['docx',OFFICE+'wordprocessingml.document','Word'],spread
 const PAGE=300,CHUNK=8*1024*1024,BIG=150*1024*1024;
 
 let cfg={};try{cfg=JSON.parse(localStorage.cfg||'{}')}catch(e){}
-/* Identificador público de la app en Google: no es una clave. En Ajustes se puede poner otro */
-const CLIENT='960426332737-jslhdorlr9i0ooqv4eiife2pftu058rm.apps.googleusercontent.com';if(!cfg.client)cfg.client=CLIENT;
+/* Identificador público de la app en Google: no es una clave. Ni él ni la carpeta se pueden cambiar desde la app: lo que hubiera guardado de antes se descarta */
+const CLIENT='960426332737-jslhdorlr9i0ooqv4eiife2pftu058rm.apps.googleusercontent.com';cfg.client=CLIENT;cfg.root='';
 let token='',expires=0,waiting=null,me=null,root=null;
 /* Carpeta de trabajo: si en Mi unidad hay una carpeta con este nombre, la app se abre en ella y todo se busca solo dentro.
-   El resto de carpetas de Mi unidad quedan como enlaces en el lateral. Una carpeta puesta en Ajustes tiene prioridad. */
+   El resto de carpetas de Mi unidad quedan como enlaces en el lateral. */
 const HOME='edificio';let base=null,links=[],dirs_=[],dirAt=0;
 const scoped=()=>!!cfg.root||!!base;
 const OUT={id:'',name:'Otras carpetas',view:()=>go([root])};
@@ -170,7 +170,6 @@ function reset(){mailReset();tally=new Map();tallyOf=null;idx=null;clearTimeout(
 // El permiso del correo se pide aparte, la primera vez que se entra en él: sin él, los archivos funcionan igual.
 // El de borrar para siempre (wipe_), solo al vaciar la papelera del correo: Gmail no lo incluye en el normal
 function login(other,post_,wipe_){
-  if(!cfg.client)return settings();
   if(!window.google?.accounts){loadGoogle();throw Error('todavía no hay conexión con Google; prueba otra vez en unos segundos')}
   if(other&&busy)throw Error('espera a que termine la tarea en curso');
   google.accounts.oauth2.initTokenClient({client_id:cfg.client,scope:DRIVE_+(post_||cfg.mail?' '+MAIL_:'')+(wipe_?' '+FULL_:''),prompt:other?'select_account':'',login_hint:other?undefined:cfg.email,
@@ -190,8 +189,8 @@ async function start(){
   loading();
   try{
     const[d,a]=await Promise.all([api(`${API}/${cfg.root||'root'}?fields=id,name,mimeType&supportsAllDrives=true`).then(r=>r.json()),about(),cfg.email?idxLoad():0,setVeil()]);
-    if(d.mimeType!=FOLDER)throw Error('el enlace de Ajustes no es de una carpeta');
-    await setVeil();if(veiled(d))throw Error('esa carpeta no está disponible en la app. Cambia el enlace en Ajustes');
+    if(d.mimeType!=FOLDER)throw Error('no se ha podido abrir Mi unidad');
+    await setVeil();if(veiled(d))throw Error('esa carpeta no está disponible en la app');
     me=a;cfg.email=a.user?.emailAddress;saveCfg();root={id:d.id,name:cfg.root?d.name:'Mi unidad'};stack=[root];
     base=null;links=[];dirs_=[];dirAt=0;
     if(!cfg.root){
@@ -414,10 +413,11 @@ async function locate(f){
 const loose=l=>{l.forEach(f=>{f.trail=[root];f.loose=true});return l};
 
 /* ---------- Navegación ---------- */
+let deeper=false; // Entrar en una carpeta de Archivados: Atrás debe volver a la lista de carpetas
 function begin(m,again){
   dict_?.stop();wide_=false;APART.forEach(a=>{a.now=a.own=false});  if(!replay)hush();money_=null;chat_=null;mode=m;current=again;moneyQ=[];$('year').hidden=true;focusOn=null;anchor=-1;closePop();
-  if(!replay){hist.length=['search','saved','mail'].includes(m)&&hist[pos]?.m==m?pos:pos+1;hist.push({m,again});pos=hist.length-1;track()}
-  clearSel();$('extra').replaceChildren();buttons();return ++seq;
+  if(!replay){hist.length=['search','saved','mail'].includes(m)&&hist[pos]?.m==m&&!deeper?pos:pos+1;hist.push({m,again});pos=hist.length-1;track()}
+  deeper=false;clearSel();$('extra').replaceChildren();buttons();return ++seq;
 }
 const quiet=fn=>{replay=true;try{return fn()}finally{replay=false}};
 // En Android, Atrás vuelve a la pantalla anterior. No se usa el historial del navegador: con él, window.close() dejaría de funcionar y no se podría salir
@@ -2221,7 +2221,7 @@ async function voice(){
 /* ---------- Correo de la cuenta de la comunidad (Gmail) ---------- */
 /* El correo no se guarda en el dispositivo: se lee de Gmail cada vez y solo queda en memoria mientras la app está abierta.
    Lo único que se guarda es la agenda: nombre y dirección de la gente a la que se ha escrito, para sugerirla */
-const MBOX=[['INBOX','Recibidos','inbox'],['VIP','Preferentes','users'],['SENT','Enviados','send'],['DRAFT','Borradores','edit'],['STARRED','Destacados','star'],['ALL','Todos','mail'],['SPAM','Spam','shield'],['TRASH','Papelera','trash']];
+const MBOX=[['INBOX','Recibidos','inbox'],['VIP','Preferentes','users'],['SENT','Enviados','send'],['ARCH','Archivados','box'],['DRAFT','Borradores','edit'],['STARRED','Destacados','star'],['ALL','Todos','mail'],['SPAM','Spam','shield'],['TRASH','Papelera','trash']];
 let mbox='INBOX',mq='',mcache=new Map(),msel=new Map(),mnum=0,W=null,mimg=new Set(),mgoal=null;
 const mailReset=()=>{mcache.clear();msel.clear();mnum=0;W=null;mimg.clear();mbox='INBOX';mq='';agenda_=null;vip=[];vipAt=0;vipRun=null;mailFace()};
 const mbtn=(icon,text,fn,cls='')=>el('button',{type:'button',className:'mb '+cls,title:text,onclick:guard(fn)},ic(icon),el('span',{textContent:text}));
@@ -2306,26 +2306,27 @@ function needMail(){
 const mailGo=()=>{if(mbox=='VIP'){mbox='INBOX';mq=''}return mail()},vipGo=()=>{mbox='VIP';mq='';return mail()};
 async function mail(){
   online();if(!mailOn)return needMail();
-  const at_=mbox,n=begin('mail',()=>{mbox=at_;return mail()});crumbs(mbox=='VIP'&&!mq?'Correos preferentes':'Correo');loading();shown=[];lastPaint=null;msel.clear();counts();
+  const at_=mbox,n=begin('mail',()=>{mbox=at_;return mail()});crumbs(mbox=='VIP'&&!mq?'Correos preferentes':inArch()&&!mq?'Archivados › '+mname():'Correo');loading();shown=[];lastPaint=null;msel.clear();counts();
   const q=el('input',{type:'search',value:mq,placeholder:'Buscar en el correo',ariaLabel:'Buscar en el correo',enterKeyHint:'search'});
   q.onkeydown=e=>{e.stopPropagation();if(e.key=='Enter'&&!e.isComposing){mq=q.value.trim();if(!PC)q.blur();guard(mail)()}};q.onsearch=()=>{if(!q.value&&mq){mq='';guard(mail)()}};
-  let wipe_=null;const tabs=el('div',{className:'mtabs'},...MBOX.filter(b=>b[0]!='VIP').map(([k,t,i])=>el('button',{type:'button',className:k==mbox&&!mq?'on':'',onclick:()=>{mbox=k;mq='';guard(mail)()}},ic(i),el('span',{textContent:t}))));
+  let wipe_=null;const tabs=el('div',{className:'mtabs'},...MBOX.filter(b=>b[0]!='VIP').map(([k,t,i])=>el('button',{type:'button',className:(k==mbox||k=='ARCH'&&inArch())&&!mq?'on':'',onclick:()=>{mbox=k;mq='';guard(mail)()}},ic(i),el('span',{textContent:t}))));
   $('extra').replaceChildren(el('div',{className:'mtop'},mbtn('edit',W?'Seguir escribiendo':'Redactar',()=>W?write():compose(),'pri'),q,ib('refresh','Actualizar',mail)),tabs,mbox=='TRASH'&&!mq?el('div',{className:'mbin'},el('span',{textContent:'Gmail borra solo, para siempre, lo que lleva 30 días aquí.'}),wipe_=mbtn('trash','Vaciar papelera',mwipe)):'');if(wipe_)wipe_.hidden=true;
   tabs.querySelector('.on')?.scrollIntoView({inline:'center',block:'nearest'});
   if(!mailChecked){const p=await gm('profile');if(n!=seq)return;if(!mine_(p.emailAddress)){dropToken();mailOn=false;throw Error('has entrado en Google con otra cuenta ('+p.emailAddress+'). Pulsa Conectar y elige '+cfg.email)}mailChecked=true}
+  if(mbox=='ARCH'&&!mq)return mfolders(n);
   const vips=vipLoad();if(mbox=='VIP'&&!mq){await vips;if(n!=seq)return;if(!vip.length){$('list').replaceChildren();return blank('users','Pon aquí a las personas o empresas que más te importan. Sus correos saldrán resaltados en Recibidos y todos juntos aquí.',el('button',{className:'pri',textContent:'Crear la lista',onclick:guard(vipEdit)}))}}
   const r=await mpage('');await vips.catch(()=>{});if(n!=seq)return;
   if(mbox=='VIP'&&!mq)$('extra').append(el('div',{className:'mbin'},el('span',{textContent:count(vip.length,'remitente','remitentes')+' en la lista, igual en todos los aparatos.'}),mbtn('edit','Editar lista',vipEdit)));
-  $('list').replaceChildren();if(r.l.length)say('');else blank('mail',mq?'Ningún correo coincide.':'No hay nada en '+MBOX.find(b=>b[0]==mbox)[1]+'.');
+  $('list').replaceChildren();if(r.l.length)say('');else blank('mail',mq?'Ningún correo coincide.':'No hay nada en '+mname()+'.');
   if(wipe_)wipe_.hidden=!r.l.length;mlines(r,n);mailCount();agendaFill();
 }
 async function mpage(page){
-  const p=new URLSearchParams({maxResults:25}),want=mq||(mbox=='VIP'?vipQ():'');if(page)p.set('pageToken',page);
+  const p=new URLSearchParams({maxResults:25}),want=mq||(mbox=='VIP'?vipQ():mbox=='NOLAB'?NOLABQ:'');if(page)p.set('pageToken',page);
   if(mbox=='DRAFT'&&!mq){
     const d=await gm('drafts?'+p),l=d.drafts||[];
     return{next:d.nextPageToken,l:await pool_(l,async x=>({id:x.message.threadId,draft:x.id,m:[await gm(`messages/${x.message.id}?${MMETA}&fields=${MF}`)]}))};
   }
-  if(want)p.set('q',want);else if(mbox!='ALL')p.set('labelIds',mbox);
+  if(want)p.set('q',want);else if(mbox!='ALL')p.set('labelIds',mbox.replace(/^L:/,''));
   if(!mq&&/SPAM|TRASH/.test(mbox))p.set('includeSpamTrash',true);
   const p2=new URLSearchParams(p);p2.set('q',(want+' has:attachment').trim());
   const[d,c]=await Promise.all([gm('threads?'+p),page?null:gm('threads?'+p2).catch(()=>null)]),clip_=new Set((c?.threads||[]).map(t=>t.id));
@@ -2365,7 +2366,7 @@ function mbar(){
 const mdel=n=>n>1?'Borrar correos':'Borrar correo';
 // Acciones según la carpeta en la que se está
 const mplace=ids=>mbox=='TRASH'&&!mq?[{i:'undo',k:'Recuperar',f:()=>mmany(ids,'Recuperando',id=>gm(`threads/${id}/untrash`,{}),'recuperado','recuperados')}]:mbox=='SPAM'&&!mq?[{i:'inbox',k:'No es spam',f:()=>mmod(ids,['INBOX'],['SPAM'],'en Recibidos','en Recibidos')},{i:'trash',k:mdel(ids.length),f:()=>mtrash(ids)}]:
-  [...(mbox=='INBOX'||mbox=='VIP'||mq?[{i:'box',k:'Archivar',f:()=>mmod(ids,[],['INBOX'],'archivado','archivados')}]:mbox=='ALL'?[{i:'inbox',k:'A Recibidos',f:()=>mmod(ids,['INBOX'],[],'en Recibidos','en Recibidos')}]:[]),{i:'trash',k:mdel(ids.length),f:()=>mtrash(ids)}];
+  [...(/^(INBOX|VIP|NOLAB)$/.test(mbox)||mq?[{i:'box',k:'Archivar',f:()=>marchive(ids)}]:[]),...(!mq&&(mbox=='ALL'||inArch())?[{i:'inbox',k:'A Recibidos',f:()=>mmod(ids,['INBOX'],mbox[1]==':'?[mbox.slice(2)]:[],'en Recibidos','en Recibidos')}]:[]),{i:'trash',k:mdel(ids.length),f:()=>mtrash(ids)}];
 const mback=()=>mode=='read'&&pos>0?step(-1):mail();
 async function mmany(ids,title,fn,one,many,undo){
   const r=await run(title,ids.map(id=>({id,name:'correo'})),x=>fn(x.id),3);await mback();
@@ -2417,7 +2418,7 @@ async function vipEdit(){
   const l=vip.map(v=>({...v})),old=vip.map(v=>v.e),rows=el('div',{className:'vrows'}),sug=el('div',{className:'msug',hidden:true}),err=el('p',{className:'verr',hidden:true});err.setAttribute('role','alert');
   const inp=el('input',{type:'text',inputMode:'email',autocomplete:'off',spellcheck:false,placeholder:'Nombre, correo o @empresa.es',ariaLabel:'Añadir un remitente'});inp.setAttribute('autocapitalize','none');
   const fail=t=>{err.textContent=t||'';err.hidden=!t;return!t};
-  const draw=()=>{rows.replaceChildren(...(l.length?l.map((v,i)=>el('div',{className:'r'},el('span',{},el('b',{textContent:v.n||v.e}),v.n?el('small',{textContent:v.e}):v.e[0]=='@'?el('small',{textContent:'Todos los de esa empresa'}):null),ib('close','Quitar '+(v.n||v.e),()=>{l.splice(i,1);draw()}))):[para('Todavía no hay nadie.')]))};
+  const draw=()=>{rows.replaceChildren(...(l.length?l.map((v,i)=>el('div',{className:'r'},el('span',{},el('b',{textContent:v.n||v.e}),v.n?el('small',{textContent:v.e}):v.e[0]=='@'?el('small',{textContent:'Todos los de esa empresa'}):null),ib('close','Quitar '+(v.n||v.e),()=>{voz.hand();l.splice(i,1);draw()}))):[para('Todavía no hay nadie.')]))};
   const put=p=>{if(!l.some(v=>v.e==p.e))l.unshift(p);inp.value='';fail();hints();draw()};
   // Se pueden pegar varias direcciones de golpe
   const commit=()=>{
@@ -2427,10 +2428,41 @@ async function vipEdit(){
     if(w.some(e=>ANYONE.test(e)))return fail('Ahí tiene correo mucha gente distinta: pon la dirección completa.');
     for(const e of w)put({e,n:named.find(p=>vipKey(p.e)==e)?.n||agenda().l[e]?.n||''});return true;
   };
-  const hints=()=>{const s=inp.value.trim()?suggest(inp.value,new Set(l.map(v=>v.e))).slice(0,4):[];sug.hidden=!s.length;sug.replaceChildren(...s.map(p=>el('div',{},el('button',{type:'button',className:'mpick',onclick:()=>{put({e:vipKey(p.e),n:p.n});inp.focus()}},el('b',{textContent:p.n||p.e}),p.n?el('small',{textContent:p.e}):null))))};
-  inp.oninput=()=>{fail();hints()};inp.onkeydown=e=>{e.stopPropagation();if(e.key=='Enter'&&!e.isComposing){e.preventDefault();commit()}};
-  dialog('Correos preferentes',[para('Sus correos salen resaltados en Recibidos y juntos en «Correos preferentes», en el menú.'),el('div',{className:'vadd'},inp,el('button',{type:'button',textContent:'Añadir',onclick:commit})),err,sug,rows,
+  const hints=()=>{const s=inp.value.trim()?suggest(inp.value,new Set(l.map(v=>v.e))).slice(0,4):[];sug.hidden=!s.length;sug.replaceChildren(...s.map(p=>el('div',{},el('button',{type:'button',className:'mpick',onclick:()=>{voz.hand();put({e:vipKey(p.e),n:p.n});inp.focus()}},el('b',{textContent:p.n||p.e}),p.n?el('small',{textContent:p.e}):null))))};
+  const voz=sayMails({get:()=>[...l].reverse(),
+    pick(x){if(x.includes('@')){const e=vipKey(x);return vipOk(e)&&!ANYONE.test(e)?{e,n:agenda().l[e]?.n||''}:null}const s=suggest(x,new Set());return s.length==1?{e:vipKey(s[0].e),n:s[0].n}:null},
+    set(items,tail,bad){l.splice(0,l.length,...items.reverse());inp.value=tail;hints();draw();fail(bad?'No he podido añadir «'+bad+'». Repítelo o escríbelo.':'')}});
+  const mic=micBtn('Decir las direcciones',voz.put);$('dlg').addEventListener('close',()=>{if(dict_&&dict_.b==mic)dict_.stop()},{once:true});
+  inp.oninput=()=>{voz.hand();fail();hints()};inp.onkeydown=e=>{e.stopPropagation();if(e.key=='Enter'&&!e.isComposing){e.preventDefault();commit()}};
+  dialog('Correos preferentes',[para('Sus correos salen resaltados en Recibidos y juntos en «Correos preferentes», en el menú.'),el('div',{className:'vadd'},inp,mic||'',el('button',{type:'button',textContent:'Añadir',onclick:commit}),mic?el('small',{className:'msay',textContent:SAYHELP+' No cambia nada hasta pulsar «Guardar la lista».'}):''),err,sug,rows,
     el('button',{type:'button',className:'pri',textContent:'Guardar la lista',onclick:guard(async()=>{if(!commit())return;$('dlg').close();await vipSet(l.filter(v=>!old.includes(v.e)),old.filter(e=>!l.some(v=>v.e==e)));if(mode=='mail')await mail()})})],'Cancelar');
+}
+
+/* --- Archivados: cada correo va a una carpeta con el nombre del remitente. Son etiquetas de Gmail «Archivados/nombre», así que también se ven allí --- */
+const ARCHV='Archivados',NOLABQ='has:nouserlabels -in:inbox -in:sent -in:drafts -in:chats',mlab=new Map();
+const inArch=()=>mbox=='NOLAB'||mbox.startsWith('L:'),mname=()=>mbox=='NOLAB'?'Sin carpeta':mbox.startsWith('L:')?mlab.get(mbox.slice(2))||ARCHV:MBOX.find(b=>b[0]==mbox)[1];
+// «info», «administracion»… los usan muchas empresas: en esos se añade cuál
+const COMMON_=/^(info|admin|administracion|administrador|contacto|contact|correo|mail|email|hola|ventas|comercial|facturacion|facturas|clientes|soporte|support|atencion.*|servicios?|oficina|gestion|no-?reply|no-?responder|notificaciones|notifications?)$/;
+const folderOf=e=>{const[a,b]=vipKey(e).split('@'),n=(COMMON_.test(fold(a))&&b?a+' ('+b+')':a||'').replace(/\//g,'-').slice(0,120);return n||'Otros'};
+async function mlabels(){const l=((await gm('labels')).labels||[]).filter(x=>x.name.toLowerCase().startsWith(ARCHV.toLowerCase()+'/')).map(x=>({id:x.id,n:x.name.slice(ARCHV.length+1)}));l.forEach(x=>mlab.set(x.id,x.n));return l}
+async function marchive(ids){
+  const l=await pool_(ids,async id=>{const m=mcache.get(id)?.m||(await gm(`threads/${id}?${MMETA}&fields=messages(${MF})`)).messages||[],p=[...m].reverse().flatMap(x=>people(headOf(x,'from'))).find(x=>!mine_(x.e));return{id,to:folderOf(p?.e||''),was:m.some(x=>x.labelIds?.includes('INBOX'))}});
+  const all=await mlabels(),find_=n=>all.find(x=>x.n.toLowerCase()==n.toLowerCase());
+  const make=async name=>{try{return await gm('labels',{name,labelListVisibility:'labelShow',messageListVisibility:'show'})}catch(e){if(/exist|conflict/i.test(e.message))return null;throw e}};
+  if(!all.length)await make(ARCHV);
+  for(const n of new Set(l.map(x=>x.to)))if(!find_(n)){const x=await make(ARCHV+'/'+n);if(x)all.push({id:x.id,n});else all.push(...(await mlabels()).filter(y=>!all.some(z=>z.id==y.id)))}
+  for(const x of l){x.lab=find_(x.to)?.id;if(!x.lab)throw Error('no se ha podido crear la carpeta '+x.to)}
+  const by=new Map(l.map(x=>[x.id,x])),one=new Set(l.map(x=>x.to)).size==1?' en la carpeta «'+l[0].to+'»':'';
+  return mmany(ids,'Archivando',id=>gm(`threads/${id}/modify`,{addLabelIds:[by.get(id).lab],removeLabelIds:['INBOX']}),'archivado'+one,'archivados'+one,id=>gm(`threads/${id}/modify`,{addLabelIds:by.get(id).was?['INBOX']:[],removeLabelIds:[by.get(id).lab]}));
+}
+// Lista de carpetas, con cuántos correos hay en cada una. Las que se quedan vacías no salen
+async function mfolders(n){
+  const much=async q=>{const r=await gm('threads?maxResults=100&fields=threads(id),nextPageToken&'+q);return[(r.threads||[]).length,r.nextPageToken?'+':'']};
+  const l=(await mlabels()).sort((a,b)=>a.n.localeCompare(b.n,'es'));if(n!=seq)return;
+  const[c,lost]=await Promise.all([pool_(l,x=>much('labelIds='+encodeURIComponent(x.id))),much('q='+encodeURIComponent(NOLABQ))]);if(n!=seq)return;
+  const rows=[...l.map((x,i)=>['L:'+x.id,x.n,c[i]]),['NOLAB','Sin carpeta',lost]].filter(x=>x[2][0]);
+  $('list').replaceChildren();if(!rows.length)return blank('box','No hay correos archivados. Al archivar uno, se guarda aquí en una carpeta con el nombre de quien lo envió.');
+  say('');$('list').append(...rows.map(([k,t,[x,more]])=>el('li',{className:'mfold'},el('button',{type:'button',onclick:guard(()=>{mbox=k;deeper=true;return mail()})},ic('folder'),el('span',{textContent:t}),el('small',{textContent:x+more+(x==1&&!more?' correo':' correos')})))));mailCount();
 }
 
 // Vaciar la papelera: lo único que borra correos para siempre. Siempre pregunta, y solo borra lo que había al preguntar
@@ -2566,23 +2598,60 @@ async function mailFiles(l){
   fits(files);return compose({files,subject:files.length==1?files[0].name.replace(/\.\w+$/,''):''});
 }
 const MAXM=25e6,fits=l=>{const n=l.reduce((s,f)=>s+f.size,0);if(n>MAXM*.73)throw Error('los adjuntos ocupan '+size(n)+' y Gmail no admite más de unos 18 MB por correo')};
+/* Direcciones dictadas: se separan al decir «siguiente» o cuando una acaba en «punto com» y empieza otra. «Borra el último» quita la última y «empieza de nuevo» las quita todas.
+   Lo oído se vuelve a leer entero cada vez, partiendo de la lista que había al empezar: así da igual que el reconocedor se corrija sobre la marcha */
+const SAYHELP='Di «siguiente» entre una dirección y otra, «borra el último» o «empieza de nuevo».';
+const SAYCMD=[[/(?<!\p{L})(?:(?:empieza|empezar|empezamos|comienza|comenzar|vuelve a empezar|volver a empezar)(?: (?:de nuevo|otra vez|desde el principio|de cero))?|(?:b[oó]rra|quita|elim[ií]na)(?:r)?(?:los|las|lo)? tod[oa]s?|(?:b[oó]rra|qu[ií]ta|elim[ií]na)(?:los|las))(?!\p{L})[.,;]?/giu,'\x03'],
+  [/(?<!\p{L})(?:borrar?|quitar?|eliminar?) (?:el |la |lo )?(?:[uú]ltim[oa]|anterior|es[eao])(?: (?:correo|direcci[oó]n|remitente))?(?!\p{L})[.,;]?/giu,'\x02'],
+  [/(?<!\p{L})(?:(?:el |la )?siguiente(?: (?:correo|direcci[oó]n|remitente))?|otro correo|otra direcci[oó]n|otro remitente|coma)(?!\p{L})[.,;]?|[,;]/giu,'\x01'],
+  [/((?:arroba|@)[^\x01-\x03]*?(?:\s+punto\s+|\.)(?:com|es|org|net|gal|eu|info))\s+(?!punto(?!\p{L})|\.)(?=[^\s\x01-\x03])/giu,'$1\x01']];
+const sayMarks=t=>{for(const[a,b]of SAYCMD)t=t.replace(a,b);return t};
+function sayAddr(t){
+  t=t.trim().replace(/^y\s+/i,'').replace(/[.\s]+$/,'');if(!/@|(?<!\p{L})arroba(?!\p{L})/iu.test(t))return t;
+  return t.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\s*\barroba\b\s*/g,'@').replace(/\s*\bguion bajo\b\s*/g,'_').replace(/\s*\bguion\b\s*/g,'-').replace(/\s*\bpunto\b\s*/g,'.').replace(/@(gmail|hotmail|outlook|yahoo|icloud)\s+(com|es)$/,'@$1.$2').replace(/\s+/g,'');
+}
+function sayMails(o){
+  let base=null,skip=false,carry='';
+  return{on:()=>!!base,
+    // Algo cambiado a mano mientras se dicta: lo ya oído no se vuelve a aplicar encima
+    hand(){carry='';if(base){skip=true;try{dict_?.r?.stop()}catch(e){}}},
+    put(t,end){
+      if(!skip){
+        base??=[...o.get()];let items=[...base],tail='',bad='',full_=t;const at=/@|arroba/i;
+        if(carry&&(at.test(carry)?!at.test(t)||/^\s*(?:arroba|@)/i.test(t):/^\s*(?:arroba(?!\p{L})|@|punto(?!\p{L})|\.|gui[oó]n(?!\p{L}))/iu.test(t)||/^\s*[\x01-\x03]/.test(sayMarks(t))))full_=carry+' '+t;
+        const flush=()=>{const x=sayAddr(tail);tail='';if(!x)return;const p=o.pick(x);if(!p)bad=x;else{bad='';if(!items.some(y=>y.e.toLowerCase()==p.e.toLowerCase()))items.push(p)}};
+        for(const c of sayMarks(full_).split(/([\x01-\x03])/)){
+          if(c=='\x01')flush();else if(c=='\x02'){if(tail.trim())tail='';else if(bad)bad='';else items.pop()}else if(c=='\x03'){items=[];tail=bad=''}else tail+=c;
+        }
+        const x=sayAddr(tail);if(end&&x.includes('@')&&o.pick(x))flush();
+        carry=end?tail.trim():carry;o.set(items,sayAddr(tail),bad,end);
+      }
+      if(end){base=null;skip=false}
+    }};
+}
 function recips(label,l,hint){
   const box=el('div',{className:'mrec'}),inp=el('input',{type:'text',inputMode:'email',autocomplete:'off',spellcheck:false,ariaLabel:label,placeholder:hint||''}),chips=el('span',{className:'mchips'}),sug=el('div',{className:'msug',hidden:true});inp.setAttribute('autocapitalize','none');
-  const draw=()=>{chips.replaceChildren(...l.map((p,i)=>el('span',{className:'mchip'+(MAILRE.test(p.e)?'':' bad'),title:p.e},el('span',{textContent:p.n||p.e}),ib('close','Quitar '+(p.n||p.e),()=>{l.splice(i,1);touch();draw()}))))};
+  const draw=()=>{chips.replaceChildren(...l.map((p,i)=>el('span',{className:'mchip'+(MAILRE.test(p.e)?'':' bad'),title:p.e},el('span',{textContent:p.n||p.e}),ib('close','Quitar '+(p.n||p.e),()=>{voz.hand();l.splice(i,1);touch();draw()}))))};
   const touch=()=>{if(W)W.dirty=true};
   const add=p=>{if(!l.some(x=>x.e.toLowerCase()==p.e.toLowerCase())){l.push({n:p.n,e:p.e});touch()}inp.value='';draw();hints()};
-  // «luis arroba gmail punto com», por si se dicta
-  const clean_=t=>t.replace(/\s+arroba\s+/gi,'@').replace(/@(.*)$/,(m,d)=>'@'+d.replace(/\s+punto\s+/gi,'.').replace(/\s/g,'')).trim();
+  const clean_=sayAddr;let told='';
   const commit=()=>{const t=clean_(inp.value).replace(/[,;]+$/,'');if(!t)return true;const f=people(t.replace(/;/g,','));if(f.length&&f.every(p=>MAILRE.test(p.e))){f.forEach(add);return true}return false};
   const hints=()=>{
     const s=document.activeElement==inp||inp.dataset.say?suggest(clean_(inp.value),new Set(l.map(p=>p.e.toLowerCase()))):[];sug.hidden=!s.length;
-    sug.replaceChildren(...s.map(p=>el('div',{},el('button',{type:'button',className:'mpick',onpointerdown:e=>e.preventDefault(),onclick:()=>{add(p);inp.focus()}},el('b',{textContent:p.n||p.e}),p.n?el('small',{textContent:p.e}):null),
+    sug.replaceChildren(...s.map(p=>el('div',{},el('button',{type:'button',className:'mpick',onpointerdown:e=>e.preventDefault(),onclick:()=>{voz.hand();add(p);inp.focus()}},el('b',{textContent:p.n||p.e}),p.n?el('small',{textContent:p.e}):null),
       el('button',{type:'button',className:'ib',title:'Olvidar a '+(p.n||p.e),ariaLabel:'Olvidar a '+(p.n||p.e),onpointerdown:e=>e.preventDefault(),onclick:()=>{const a=agenda(),k=p.e.toLowerCase();delete a.l[k];a.no.push(k);agendaSave();hints()}},ic('close')))));
   };
-  inp.oninput=()=>{if(/[,;]$/.test(inp.value))commit();hints()};inp.onfocus=hints;inp.onblur=()=>{setTimeout(()=>{if(document.activeElement!=inp){commit();delete inp.dataset.say;sug.hidden=true}},150)};
+  inp.oninput=()=>{voz.hand();if(/[,;]$/.test(inp.value))commit();hints()};inp.onfocus=hints;inp.onblur=()=>{setTimeout(()=>{if(document.activeElement!=inp&&!voz.on()){commit();delete inp.dataset.say;sug.hidden=true}},150)};
   inp.onkeydown=e=>{if(e.isComposing)return;if(e.key=='Enter'){e.preventDefault();if(!commit()){const b=sug.querySelector('.mpick');b&&inp.value.trim()?b.click():toast('Esa dirección no está completa')}}else if(e.key=='Backspace'&&!inp.value&&l.length){l.pop();touch();draw()}};
-  const mic=micBtn('Decir el nombre',(t,end)=>{inp.value=t.replace(/[.]$/,'');inp.dataset.say=1;hints();if(end&&!commit()&&!suggest(clean_(inp.value),new Set()).length)toast('No tengo guardado a «'+inp.value+'». Escribe su dirección.')});
-  box.append(el('label',{},el('span',{textContent:label})),el('div',{className:'mline'},chips,inp),mic||'',sug);draw();return{box,commit,inp,hints};
+  const voz=sayMails({get:()=>l,
+    pick(x){if(x.includes('@'))return MAILRE.test(x)?{n:agenda().l[x]?.n||'',e:x}:null;const s=suggest(x,new Set()),s1=s.filter(p=>fold(p.n||'')==fold(x));return s.length==1?s[0]:s1.length==1?s1[0]:null},
+    set(items,tail,bad,end){
+      if(items.length!=l.length||items.some((p,i)=>p.e!=l[i].e)){l.splice(0,l.length,...items.map(p=>({n:p.n,e:p.e})));touch();draw()}
+      inp.value=tail;if(tail)inp.dataset.say=1;else delete inp.dataset.say;hints();
+      const t=bad?'No he podido añadir «'+bad+'». Repítelo o escribe su dirección.':end&&tail&&!tail.includes('@')&&!suggest(tail,new Set()).length?'No tengo guardado a «'+tail+'». Di o escribe su dirección.':'';if(t&&t!=told)toast(t);told=t;
+    }});
+  const mic=micBtn('Decir el nombre o la dirección',voz.put);
+  box.append(el('label',{},el('span',{textContent:label})),el('div',{className:'mline'},chips,inp),mic||'',mic?el('small',{className:'msay',textContent:SAYHELP}):'',sug);draw();return{box,commit,inp,hints};
 }
 /* Dictado: mientras está encendido va escribiendo lo que oye; se apaga al volver a pulsar */
 let dict_=null;
@@ -2732,18 +2801,12 @@ function theme(){
   document.querySelector('meta[name=theme-color]').content={dark:'#141d1a',black:'#070a09',light:'#f7f9f8'}[m];
 }
 function settings(){
-  const a=el('input',{value:cfg.client||'',placeholder:'123456-abc.apps.googleusercontent.com',spellcheck:false}),b=el('input',{value:cfg.root||'',placeholder:'Vacío = la carpeta Edificio, si existe',spellcheck:false}),t=el('select');
+  const t=el('select');
   THEMES.forEach(o=>t.add(new Option(o[1],o[0])));t.value=cfg.theme||'dark';
   t.onchange=()=>{cfg.theme=t.value;saveCfg();theme()};
   const au=el('select');['Primera cuenta del navegador','Segunda cuenta','Tercera cuenta','Cuarta cuenta'].forEach((n,i)=>au.add(new Option(n,i)));au.value=cfg.au||0;au.onchange=()=>{cfg.au=+au.value;saveCfg()};
   const dots=el('div',{className:'dots'},...Object.entries(TONES).map(([k,c])=>{const d=el('button',{type:'button',title:k,ariaLabel:'Color '+k,className:(cfg.tone||'verde')==k?'on':'',onclick:()=>{cfg.tone=k;saveCfg();theme();[...dots.children].forEach(x=>x.classList.toggle('on',x==d))}});d.style.background=c[0];return d}));
-  dialog('Ajustes',[el('label',{},'Aspecto',t),el('label',{},'Color'),dots,el('label',{},'Abrir documentos de Google con (cambia si sale «Acceso denegado»)',au),el('label',{},'Enlace de la carpeta de Drive',b),el('label',{},'ID de cliente de Google',a),btn('Guardar',()=>{
-    const v=b.value.trim(),dir=v.match(/folders\/([\w-]+)/)?.[1]||v.match(/[?&]id=([\w-]+)/)?.[1]||v,client=a.value.trim()||CLIENT;
-    if(dir&&!/^[\w-]+$/.test(dir))throw Error('ese enlace no parece de una carpeta de Drive');
-    const newApp=client!=(cfg.client||''),newRoot=dir!=(cfg.root||'');cfg={...cfg,client,root:dir};saveCfg();
-    if(!newApp&&!newRoot)return;if(busy)throw Error('la tarea en curso debe terminar; recarga después la página');
-    if(newApp)dropToken();reset();$('list').replaceChildren();if(valid())return start();say('Ajustes guardados. Pulsa Conectar.');
-  })]);
+  dialog('Ajustes',[el('label',{},'Aspecto',t),el('label',{},'Color'),dots,el('label',{},'Abrir documentos de Google con (cambia si sale «Acceso denegado»)',au)],'Listo');
 }
 
 /* ---------- Botones y arranque ---------- */

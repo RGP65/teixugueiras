@@ -209,7 +209,7 @@ async function api(url,opt={},tries=0){
   const again=async()=>{await sleep(2**tries*500+Math.random()*300);return api(url,opt,tries+1)},read=!opt.method,used=token;
   let r;
   try{r=await fetch(url,{...opt,headers:{...opt.headers,Authorization:'Bearer '+used}})}
-  catch(e){if(e.name=='AbortError')throw e;if(read&&tries<3&&navigator.onLine)return again();throw Error(navigator.onLine?'Google no responde':'no hay conexión a internet')}
+  catch(e){if(e.name=='AbortError')throw e;if(read&&tries<3&&navigator.onLine)return again();throw Object.assign(Error(navigator.onLine?'Google no responde':'no hay conexión a internet'),{lost:true})}
   if(r.status==401&&tries<3){if(token==used)dropToken();return api(url,opt,tries+1)}
   if(!r.ok){
     const err=(await r.json().catch(()=>({}))).error||{};
@@ -2818,13 +2818,14 @@ function sayMails(o){
     }};
 }
 // Pinchar en cualquier parte de la fila (también en su nombre) lleva a la casilla para escribir
-const rowGo=(row,inp)=>{row.addEventListener('click',e=>{if(!e.target.closest('button,input,.mdubs,.msug,.mchip')&&!String(getSelection()))inp.focus()});return row};
+const rowGo=(row,inp)=>{row.addEventListener('click',e=>{if(!e.target.closest('button,input,.mpad,.mdubs,.msug,.mchip')&&!String(getSelection()))inp.focus()});return row};
 function recips(label,l,hint){
   const box=el('div',{className:'mrec'}),inp=el('input',{type:'text',inputMode:'email',autocomplete:'off',spellcheck:false,ariaLabel:label,placeholder:hint||''}),chips=el('span',{className:'mchips'}),sug=el('div',{className:'msug',hidden:true}),dub=el('div',{className:'mdubs'}),now_=el('div',{className:'mdubs'}),liv=sayLive(now_,()=>voz);inp.setAttribute('autocapitalize','none');
-  const draw=()=>{dub.replaceChildren(...l.filter(p=>p.q).map(p=>sayPick(p,(e,k,x)=>{voz.chose(p,k,x);p.e=e;p.n=agenda().l[e]?.n||'';touch();draw()},()=>{voz.okay(p);delete p.q;draw()})));chips.replaceChildren(...l.map((p,i)=>el('span',{className:'mchip'+(MAILRE.test(p.e)?'':' bad'),title:p.e},el('span',{textContent:p.n||p.e}),ib('close','Quitar '+(p.n||p.e),()=>{voz.hand();l.splice(i,1);touch();draw()}))))};
+  // Con la dirección ya puesta, sus dudas se cierran solas; «Cambiar» las vuelve a abrir
+  const draw=()=>{dub.replaceChildren(...l.filter(p=>p.q&&p.open).map(p=>sayPick(p,(e,k,x)=>{voz.chose(p,k,x);p.e=e;p.n=agenda().l[e]?.n||'';touch();if(p.q.filter(y=>y.o).length<2){voz.okay(p);delete p.q}draw()},()=>{voz.okay(p);delete p.q;draw()})));chips.replaceChildren(...l.map((p,i)=>el('span',{className:'mchip'+(MAILRE.test(p.e)?'':' bad'),title:p.e},el('span',{textContent:p.n||p.e}),p.q&&!p.open?el('button',{type:'button',className:'mchg',textContent:'Cambiar',title:'Cambiar cómo está escrita '+p.e,onclick:()=>{p.open=true;draw()}}):'',ib('close','Quitar '+(p.n||p.e),()=>{voz.hand();l.splice(i,1);touch();draw()}))))};
   const touch=()=>{if(W)W.dirty=true};
   const add=p=>{if(!l.some(x=>x.e.toLowerCase()==p.e.toLowerCase())){l.push({n:p.n,e:p.e});touch()}inp.value='';liv();draw();hints()};
-  const clean_=sayAddr;let told='';
+  const clean_=sayAddr;let told='',left=false;
   const commit=()=>{const t=clean_(inp.value).replace(/[,;]+$/,'');if(!t)return true;const f=people(t.replace(/;/g,','));if(f.length&&f.every(p=>MAILRE.test(p.e))){f.forEach(add);return true}return false};
   const hints=()=>{
     const s=document.activeElement==inp||inp.dataset.say?suggest(clean_(inp.value),new Set(l.map(p=>p.e.toLowerCase()))):[];sug.hidden=!s.length;
@@ -2836,12 +2837,14 @@ function recips(label,l,hint){
   const voz=sayMails({get:()=>l,
     pick(x){if(x.includes('@'))return MAILRE.test(x)?{n:agenda().l[x]?.n||'',e:x}:null;const s=suggest(x,new Set()),s1=s.filter(p=>fold(p.n||'')==fold(x));return s.length==1?s[0]:s1.length==1?s1[0]:null},
     set(items,tail,bad,end,q){
-      liv(q);if(items.length!=l.length||items.some((p,i)=>p.e!=l[i].e||!p.q!=!l[i].q)){l.splice(0,l.length,...items.map(p=>({n:p.n,e:p.e,...(p.q&&{q:p.q,k:p.k,g:p.g})})));touch();draw()}
+      liv(left?null:q);if(items.length!=l.length||items.some((p,i)=>p.e!=l[i].e||!p.q!=!l[i].q)){l.splice(0,l.length,...items.map(p=>({n:p.n,e:p.e,...(p.q&&{q:p.q,k:p.k,g:p.g})})));touch();draw()}
       inp.value=tail;if(tail)inp.dataset.say=1;else delete inp.dataset.say;hints();
       const t=bad?'No he podido añadir «'+bad+'». Repítelo o escribe su dirección.':end&&tail&&!tail.includes('@')&&!/^[a-z]{0,3}$|\d/.test(tail)&&!suggest(tail,new Set()).length?'No tengo guardado a «'+tail+'». Di o escribe su dirección.':'';if(t&&t!=told)toast(t);told=t;
     }});
   const mic=micBtn('Decir el nombre o la dirección',voz.put);
-  box.append(el('label',{},el('span',{textContent:label})),el('div',{className:'mline'},chips,inp),mic||'',mic?el('small',{className:'msay',textContent:SAYHELP}):'',sug,now_,dub);rowGo(box,inp);draw();return{box,commit,inp,hints};
+  box.append(el('label',{},el('span',{textContent:label})),el('div',{className:'mline'},chips,inp),mic||'',mic?el('small',{className:'msay',textContent:SAYHELP+' Si la dirección ya está puesta, pulsa «Cambiar».'}):'',sug,now_,dub);rowGo(box,inp);draw();
+  const away=e=>{left=!e.composedPath().includes(box);if(!left)return;if(mic&&dict_?.b==mic)dict_.stop();liv();if(l.some(p=>p.open)){l.forEach(p=>{delete p.open});draw()}};
+  return{away,box,commit,inp,hints};
 }
 /* Dictado: mientras está encendido va escribiendo lo que oye; se apaga al volver a pulsar */
 let dict_=null;
@@ -2893,9 +2896,11 @@ function sayDoubts(x,end,cap=true){
   return r.sort((a,b)=>a.s-b.s);
 }
 /* Órdenes al dictar el asunto o el texto. Para no confundirlas con lo que se quiere escribir, «empieza de nuevo» tiene que decirse sola, tras una pausa; «borra el último» vale también al final de la frase */
-const DICHELP='Haz una pausa y di «borra el último» (lo último que has dicho), «borra la última palabra» o «empieza de nuevo». Si algo se puede escribir de dos formas (15 o quince, i o y), podrás elegir.';
+const DICHELP='Haz una pausa y di «borra el último» (quita la última palabra), «borra la última letra», «borra la última frase» o «empieza de nuevo». Si algo se puede escribir de dos formas (15 o quince, i o y), podrás elegir.';
 const OOPS='(?:(?:no|vale|bueno|perd[oó]n|espera|ay|a ver)[,.]? )*',DEL0=new RegExp('^'+OOPS+'(?:(?:empieza|empezar|empezamos|comienza|comenzar|vuelve a empezar|volver a empezar) (?:de nuevo|otra vez|desde el principio|de cero)|vuelve a empezar|volver a empezar|b[oó]rra(?:r|lo)? todo|b[oó]rralo)[.,;!]*$','iu'),
-  DEL1=/(?<!\p{L})(?:borrar?|quitar?|eliminar?) (?:(?:el|la|lo) )?(?:([uú]ltima palabra)|[uú]ltim[oa](?: frase| que he dicho)?|anterior|eso)[.,;!]*$/iu;
+  // 1: una letra; 2: lo último dicho de un tirón; si no, la última palabra
+  DEL1=/(?<!\p{L})(?:b[oó]rra(?:r|me|lo)?|quitar?|eliminar?) (?:(?:el|la|lo) )?(?:([uú]ltima letra|[uú]ltimo car[aá]cter)|([uú]ltima frase|[uú]ltimo que he dicho|anterior|eso)|[uú]ltim[oa](?: palabra)?)[.,;!]*$/iu;
+const noWord=s=>s.replace(/\s*\S+\s*$/,''),noChar=s=>[...s.trimEnd()].slice(0,-1).join('');
 // Mete lo dictado donde estaba el cursor, con sus espacios y mayúsculas. En «host» salen las dudas, para elegir
 // «said»: las frases dichas de un tirón ({s,len}), para poder borrar la última; se mueven con el texto
 function dictTo(area,host){
@@ -2933,8 +2938,8 @@ function dictTo(area,host){
       cut(pre.replace(/(?:^|(?<=[.!?\n]))[^.!?\n]*[.!?\s]*$/,'').length);
     };
     l.forEach((p,n)=>{
-      let s=p.t.trim(),cmd=null;
-      if(p.f||end){if(DEL0.test(s)){wipe(a+z);pre=post='';live=[];st=[];return}cmd=s.match(DEL1);if(cmd)s=s.slice(0,cmd.index).replace(new RegExp('(?:^|[\\s,.])'+OOPS.replace(/ \)\*$/,' ?)*')+'$','iu'),'').trim()}
+      let s=p.t.trim(),cmd;const cmds=[];
+      if(p.f||end){if(DEL0.test(s)){wipe(a+z);pre=post='';live=[];st=[];return}while(cmd=s.match(DEL1)){cmds.unshift(cmd);s=s.slice(0,cmd.index).replace(new RegExp('(?:^|[\\s,.])'+OOPS.replace(/ \)\*$/,' ?)*')+'$','iu'),'').trim()}}
       if(s){
         const cap=!pre||/[.!?\n]\s*$/.test(pre);let x=written(sayPlain(pre?' '+s:s)).replace(/^ +/,'');
         if(cap)x=x.replace(/^\p{Ll}/u,c=>c.toUpperCase());if(pre&&!/\s$/.test(pre)&&!/^[.,;:\n]/.test(x))x=' '+x;
@@ -2944,22 +2949,31 @@ function dictTo(area,host){
         }
         out+=x.slice(at);pre+=out;st.push({s:from,len:out.length});
       }
-      if(cmd)cmd[1]?cut(pre.replace(/\s*\S+\s*$/,'').length):last_();
+      for(const c of cmds)c[2]?last_():cut((c[1]?noChar:noWord)(pre).length);
     });
     st=st.map(d=>({...d,len:Math.min(d.len,pre.length-d.s)})).filter(d=>d.len>0);
     if(post&&pre&&!/\s$/.test(pre)&&!/^\s/.test(post))pre+=' ';
     ahead=pre;write_(pre+post,pre.length);if(end){done.push(...live);live=[];said=[...st,...said.filter(d=>d.s>=a.length&&post).map(d=>({...d,s:d.s+pre.length-a.length}))];a=null}draw();
   };
+  // Los botones de borrar. Si se está dictando, lo ya oído se da por escrito para que no vuelva a aparecer
+  put.edit=how=>{
+    const v=area.value;if(!v)return;const c=area.selectionEnd||v.length,p=how=='all'?'':(how=='char'?noChar:noWord)(v.slice(0,c)),q=how=='all'?'':v.slice(c);
+    done.push(...live);live=[];if(how=='all'){wiped=false;wipe(v);done=[];said=[]}
+    if(a!=null){dead=true;try{dict_?.r?.stop()}catch(e){}}
+    write_(p+q,p.length);said=said.filter(d=>d.s+d.len<=p.length);draw();
+  };
   return put;
 }
+// Botones de borrar, a la vista debajo del asunto y encima del mensaje
+const wipePad=(area,put,what)=>{const b=(t,how,tip)=>el('button',{type:'button',textContent:t,title:tip,onpointerdown:e=>e.preventDefault(),onclick:()=>put.edit(how)}),l=[b('Borrar palabra','word','Borrar la última palabra '+what),b('Borrar letra','char','Borrar la última letra '+what),b('Empezar de nuevo','all','Borrar todo '+what)],on=()=>l.forEach(x=>{x.disabled=!area.value});area.addEventListener('input',on);on();return el('div',{className:'mpad',role:'group',ariaLabel:'Borrar '+what},...l)};
 function write(){
   if(!W)return mail();const w=W,n=begin('write',()=>W?write():mail());crumbs(w.thread&&w.reply?'Responder':'Correo nuevo');shown=[];lastPaint=null;$('cols').hidden=true;$('list').replaceChildren();say('');counts();agendaFill();
   const to=recips('Para',w.to,'Nombre o dirección'),cc=recips('Copia',w.cc),bcc=recips('Oculta',w.bcc),more_=el('button',{type:'button',className:'mcc',textContent:'Copia / Oculta',title:'Añadir copia o copia oculta',onclick:()=>{cc.box.hidden=bcc.box.hidden=false;more_.hidden=true}});
   cc.box.hidden=!w.cc.length;bcc.box.hidden=!w.bcc.length;more_.hidden=!cc.box.hidden&&!bcc.box.hidden;
-  const sub=el('input',{value:w.subject,ariaLabel:'Asunto',placeholder:'Escribe el asunto',oninput:()=>{w.subject=sub.value;w.dirty=true}}),sdub=el('div',{className:'mdubs'}),adub=el('div',{className:'mdubs'}),smic=micBtn('Dictar el asunto',dictTo(sub,sdub));
+  const sub=el('input',{value:w.subject,ariaLabel:'Asunto',placeholder:'Escribe el asunto',oninput:()=>{w.subject=sub.value;w.dirty=true}}),sdub=el('div',{className:'mdubs'}),adub=el('div',{className:'mdubs'}),sput=dictTo(sub,sdub),smic=micBtn('Dictar el asunto',sput);
   const grow=()=>{const y=$('scroll').scrollTop;area.style.height='auto';area.style.height=Math.max(PC?260:190,area.scrollHeight+4)+'px';$('scroll').scrollTop=y};
   const area=el('textarea',{value:w.body,ariaLabel:'Mensaje',placeholder:'Escribe aquí, o pulsa Dictar y habla',spellcheck:true,oninput:()=>{w.body=area.value;w.dirty=true;grow()}});area.lang='es';
-  const mic=micBtn('Dictar el mensaje',dictTo(area,adub));if(mic){mic.classList.replace('ib','mb');mic.append(el('span',{textContent:'Dictar'}));new MutationObserver(()=>{mic.lastChild.textContent=mic.classList.contains('on')?'Parar':'Dictar'}).observe(mic,{attributes:true,attributeFilter:['class']})}
+  const aput=dictTo(area,adub),mic=micBtn('Dictar el mensaje',aput);if(mic){mic.classList.replace('ib','mb');mic.append(el('span',{textContent:'Dictar'}));new MutationObserver(()=>{mic.lastChild.textContent=mic.classList.contains('on')?'Parar':'Dictar'}).observe(mic,{attributes:true,attributeFilter:['class']})}
   const files=el('div',{className:'matt'}),drawF=()=>{files.hidden=!w.files.length;files.replaceChildren(...w.files.map((f,i)=>el('button',{type:'button',title:'Quitar '+f.name,onclick:()=>{w.files.splice(i,1);w.dirty=true;drawF()}},ic('clip'),el('span',{},el('b',{textContent:f.name}),el('small',{textContent:size(f.size)})),ic('close'))))};drawF();w.paint=drawF;
   const pickF=el('input',{type:'file',multiple:true,hidden:true,onchange:guard(()=>{const l=[...pickF.files];pickF.value='';fits([...w.files,...l]);w.files.push(...l);w.dirty=true;drawF()})});
   const ready=()=>{dict_?.stop();for(const r of[to,cc,bcc])if(!r.commit()){r.inp.focus();throw Error('la dirección «'+r.inp.value.trim()+'» no está completa')}};
@@ -2973,10 +2987,12 @@ function write(){
     }finally{busy='';$('job').hidden=true;form.inert=false}
     meet(all,Date.now(),true);agendaSave();if(W==w)W=null;if(n==seq)await(pos>0?step(-1):mail());toast('Correo enviado a '+all.map(nameOf).slice(0,3).join(', ')+(all.length>3?' y '+(all.length-3)+' más':''));
   },'pri');
-  const form=el('div',{className:'mform'},to.box,more_,cc.box,bcc.box,rowGo(el('div',{className:'mrec'},el('label',{},el('span',{textContent:'Asunto'})),el('div',{className:'mline'},sub),smic,smic?el('small',{className:'msay',textContent:DICHELP}):'',sdub),sub),
-    el('div',{className:'mtools'},send,mic,mbtn('clip','Adjuntar',()=>attach(w,()=>pickF.click())),mic?el('small',{className:'msay',textContent:DICHELP}):''),adub,area,files,pickF,
+  const form=el('div',{className:'mform'},to.box,more_,cc.box,bcc.box,rowGo(el('div',{className:'mrec'},el('label',{},el('span',{textContent:'Asunto'})),el('div',{className:'mline'},sub),smic,smic?el('small',{className:'msay',textContent:DICHELP}):'',wipePad(sub,sput,'del asunto'),sdub),sub),
+    el('div',{className:'mtools'},send,mic,mbtn('clip','Adjuntar',()=>attach(w,()=>pickF.click())),mic?el('small',{className:'msay',textContent:DICHELP}):''),wipePad(area,aput,'del mensaje'),adub,area,files,pickF,
     w.quote?el('details',{},el('summary',{textContent:'Mensaje anterior'}),el('label',{className:'c'},el('input',{type:'checkbox',checked:w.keep,onchange:e=>{w.keep=e.target.checked}}),' Incluirlo al final'),el('pre',{textContent:w.quote})):null,
     el('div',{className:'mtools'},mbtn('check','Guardar borrador',async()=>{ready();await draftSave()}),mbtn('trash','Descartar',async()=>{if(w.dirty&&!await ask('¿Descartar este correo?',w.draft?'Se pierden los cambios. El borrador guardado sigue en Borradores.':'Se pierde lo que has escrito.',[['Descartar',true]]))return;dict_?.stop();W=null;await(pos>0?step(-1):mail())})));
+  // Con el clic ya terminado: si el cuadro se cerrase al apretar, lo de debajo se movería y el clic caería en otro sitio
+  for(const t of['click','keyup'])form.addEventListener(t,e=>[to,cc,bcc].forEach(r=>r.away(e)));
   $('extra').replaceChildren(form);$('scroll').scrollTop=0;grow();
   if(PC)(w.to.length?area:to.inp).focus();area.setSelectionRange(w.reply?0:area.value.length,w.reply?0:area.value.length);
 }
@@ -3006,7 +3022,22 @@ async function post(w,path,method){
   const raw=await mime(w),th=w.thread&&(w.reply||w.draft)?{threadId:w.thread}:{},d=path.startsWith('drafts');
   if(raw.length<3e6){const m={raw:btoa(raw).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,''),...th};return gm(path,d?{message:m}:m,method)}
   const b='tx'+crypto.randomUUID().replace(/-/g,''),body=new Blob([`--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(d?{message:th}:th)}\r\n--${b}\r\nContent-Type: message/rfc822\r\n\r\n`,raw,`\r\n--${b}--`]);
-  return gmTry(()=>api(GM.replace('/gmail/','/upload/gmail/')+path+'?uploadType=multipart',{method,headers:{'Content-Type':'multipart/related; boundary='+b},body}));
+  // Esta dirección de Gmail (la de los anexos grandes) hace su trabajo, pero contesta sin el permiso que Chrome exige para leer la respuesta,
+  // y parece que ha fallado. Antes de dar un error se mira en Gmail si el correo ya está: si no, se acabaría mandando dos veces
+  const seen=await upSeen(d);
+  try{return await gmTry(()=>api(GM.replace('/gmail/','/upload/gmail/')+path+'?uploadType=multipart',{method,headers:{'Content-Type':'multipart/related; boundary='+b},body}))}
+  catch(e){
+    if(!e.lost)throw e;
+    for(let i=0;i<8;i++){await sleep(i?2500:700);const r=await upFind(w,path,seen).catch(()=>null);if(r)return r}
+    throw Error(d?'Google no ha confirmado que el borrador esté guardado. Mira en Borradores antes de repetirlo':'Google no ha confirmado el envío. Mira en Enviados si ha salido antes de volver a enviarlo');
+  }
+}
+const upList=async d=>{const r=await gm(d?'drafts?maxResults=50':'messages?labelIds=SENT&maxResults=25');return d?(r.drafts||[]).map(x=>({id:x.id,m:x.message.id})):(r.messages||[]).map(x=>({id:x.id,m:x.id}))};
+const upSeen=async d=>new Set((await upList(d)).map(x=>x.m));
+async function upFind(w,path,seen){
+  const d=path.startsWith('drafts'),old=path.split('/')[1],l=(await upList(d)).filter(x=>!seen.has(x.m));
+  if(d)return l.find(x=>old?x.id==old:true);
+  for(const x of l){const m=await gm(`messages/${x.id}?format=metadata&metadataHeaders=Subject`);if(flat_(headOf(m,'subject'))==flat_(w.subject))return x}
 }
 
 /* ---------- Descargas del PC (solo con el lanzador de Windows) ---------- */

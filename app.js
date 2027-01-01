@@ -2421,7 +2421,15 @@ function mhtml(m,p){
   const draw=()=>{f.srcdoc=`<!DOCTYPE html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline';img-src data:${mimg.has(m.id)?' https: http:':''}"><meta name="referrer" content="no-referrer"><style>html{background:#fff;color:#111;overflow-x:auto;overflow-y:hidden}body{margin:0;padding:10px;font:15px/1.5 "Segoe UI",system-ui,sans-serif;overflow-wrap:anywhere}img{max-width:100%;height:auto}pre{white-space:pre-wrap}@media(max-width:600px){table{width:auto!important;max-width:100%!important}td,th{width:auto!important;min-width:0!important}}</style>${[...d.querySelectorAll('style')].map(s=>s.outerHTML).join('')}<style>html,body{height:auto!important;min-height:0!important}.__d img{filter:invert(1) hue-rotate(180deg)}</style></head>${d.body.outerHTML}</html>`};
   f.onload=()=>{
     const w=f.contentDocument;if(!w?.body)return;
-    const tone=()=>w.documentElement.classList.toggle('__d',f.classList.contains('dark'));tone();f.tone=tone;
+    // Con fondo oscuro, el texto gris claro sobre blanco casi no se vería: se refuerza
+    const luma=c=>(.213*c[0]+.715*c[1]+.072*c[2])/255,rgba=s=>(s.match(/[\d.]+/g)||[0,0,0,0]).map(Number),weak=[];
+    for(const x of w.body.querySelectorAll('*')){
+      if(![...x.childNodes].some(n=>n.nodeType==3&&n.data.trim())&&x.tagName!='IMG')continue;
+      let b=x,ok=true;for(;b;b=b.parentElement){const s=w.defaultView.getComputedStyle(b);if(s.backgroundImage!='none'){ok=false;break}const c=rgba(s.backgroundColor);if(c.length<4||c[3]>.5){ok=luma(c)>.6;break}}
+      const c=rgba(w.defaultView.getComputedStyle(x).color),l=luma(c);if(ok&&l>.4)weak.push([x,x.style.getPropertyValue('color'),x.style.getPropertyPriority('color'),`rgb(${c.slice(0,3).map(v=>Math.round(v*.4/l))})`]);
+    }
+    const tone=()=>{const on=f.classList.contains('dark');w.documentElement.classList.toggle('__d',on);for(const[x,c,p,n]of weak)on?x.style.setProperty('color',n,'important'):x.style.setProperty('color',c,p)};tone();f.tone=tone;
+
     // Los correos anchos se encogen hasta caber en la pantalla
     const fit=()=>{if(!f.isConnected)return;w.body.style.zoom=1;const k=f.clientWidth/w.documentElement.scrollWidth;if(k<.99)w.body.style.zoom=Math.max(.45,k);f.style.height='0';f.style.height=w.documentElement.scrollHeight+2+'px'};
     fit();w.querySelectorAll('img').forEach(i=>{i.addEventListener('load',fit);i.addEventListener('error',fit)});f.fit=fit;let wd=f.clientWidth;new ResizeObserver(()=>{if(f.clientWidth!=wd){wd=f.clientWidth;fit()}}).observe(f);

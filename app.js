@@ -426,7 +426,7 @@ function step(d){const e=hist[pos+d];if(!e)return;pos+=d;track();return quiet(e.
 const reload=async()=>{tree=null;keepScope();if(current)await quiet(current)};
 const MAILS=['mail','read','write'];
 function buttons(){
-  document.body.classList.toggle('mailing',MAILS.includes(mode));$('d_mail')?.classList.toggle('on',MAILS.includes(mode));document.querySelector('#menubar [data-menu="Archivo"]')?.classList.toggle('on',mode=='folder');$('mailb')?.classList.toggle('on',MAILS.includes(mode)&&!(mode!='write'&&mbox=='VIP'&&!mq));
+  document.body.classList.toggle('mailing',MAILS.includes(mode));$('d_mail')?.classList.toggle('on',MAILS.includes(mode));document.querySelector('#menubar [data-menu="Archivo"]')?.classList.toggle('on',!mode||mode=='folder');$('mailb')?.classList.toggle('on',MAILS.includes(mode)&&!(mode!='write'&&mbox=='VIP'&&!mq));
   $('back').disabled=pos<1;$('fwd').disabled=pos>=hist.length-1;$('up').disabled=!root||mode=='folder'&&stack.length<2;
   $('view').replaceChildren(ic(cfg.grid?'list':'grid'));$('det').classList.toggle('on',!!cfg.info);
   document.querySelectorAll('#side>.go').forEach(b=>b.classList.toggle('on',!!b.dataset.k&&b.dataset.k==(mode=='folder'?stack.length==1&&here().id==root?.id?'home':'pin'+here()?.id:/mail|read/.test(mode)&&mbox=='VIP'&&!mq?'vip':mode)));spots();
@@ -2316,7 +2316,7 @@ async function mail(){
   if(mbox=='ARCH'&&!mq)return mfolders(n);
   const vips=vipLoad();if(mbox=='VIP'&&!mq){await vips;if(n!=seq)return;if(!vip.length){$('list').replaceChildren();return blank('users','Pon aquí a las personas o empresas que más te importan. Sus correos saldrán resaltados en Recibidos y todos juntos aquí.',el('button',{className:'pri',textContent:'Crear la lista',onclick:guard(vipEdit)}))}}
   const r=await mpage('');await vips.catch(()=>{});if(n!=seq)return;
-  if(mbox=='VIP'&&!mq)$('extra').append(el('div',{className:'mbin'},el('span',{textContent:count(vip.length,'remitente','remitentes')+' en la lista, igual en todos los aparatos.'}),mbtn('edit','Editar lista',vipEdit)));
+  if(mbox=='VIP'&&!mq)$('extra').append(el('div',{className:'mbin'},el('span',{textContent:count(vip.length,'remitente','remitentes')+' en la lista, igual en todos los aparatos.'}),mbtn('edit','Ver y editar lista',vipEdit)));
   $('list').replaceChildren();if(r.l.length)say('');else blank('mail',mq?'Ningún correo coincide.':'No hay nada en '+mname()+'.');
   if(wipe_)wipe_.hidden=!r.l.length;mlines(r,n);mailCount();agendaFill();
 }
@@ -2366,7 +2366,7 @@ function mbar(){
 const mdel=n=>n>1?'Borrar correos':'Borrar correo';
 // Acciones según la carpeta en la que se está
 const mplace=ids=>mbox=='TRASH'&&!mq?[{i:'undo',k:'Recuperar',f:()=>mmany(ids,'Recuperando',id=>gm(`threads/${id}/untrash`,{}),'recuperado','recuperados')}]:mbox=='SPAM'&&!mq?[{i:'inbox',k:'No es spam',f:()=>mmod(ids,['INBOX'],['SPAM'],'en Recibidos','en Recibidos')},{i:'trash',k:mdel(ids.length),f:()=>mtrash(ids)}]:
-  [...(/^(INBOX|VIP|NOLAB)$/.test(mbox)||mq?[{i:'box',k:'Archivar',f:()=>marchive(ids)}]:[]),...(!mq&&(mbox=='ALL'||inArch())?[{i:'inbox',k:'A Recibidos',f:()=>mmod(ids,['INBOX'],mbox[1]==':'?[mbox.slice(2)]:[],'en Recibidos','en Recibidos')}]:[]),{i:'trash',k:mdel(ids.length),f:()=>mtrash(ids)}];
+  [...(/^(INBOX|VIP|NOLAB)$/.test(mbox)||mq?[{i:'box',k:mbox=='NOLAB'&&!mq?'Guardar en carpeta':'Archivar',f:()=>marchive(ids)}]:mbox[1]==':'?[{i:'folder',k:'Cambiar de carpeta',f:()=>marchive(ids)}]:[]),...(!mq&&(mbox=='ALL'||inArch())?[{i:'inbox',k:'A Recibidos',f:()=>mmod(ids,['INBOX'],mbox[1]==':'?[mbox.slice(2)]:[],'en Recibidos','en Recibidos')}]:[]),{i:'trash',k:mdel(ids.length),f:()=>mtrash(ids)}];
 const mback=()=>mode=='read'&&pos>0?step(-1):mail();
 async function mmany(ids,title,fn,one,many,undo){
   const r=await run(title,ids.map(id=>({id,name:'correo'})),x=>fn(x.id),3);await mback();
@@ -2434,7 +2434,7 @@ async function vipEdit(){
     set(items,tail,bad){l.splice(0,l.length,...items.reverse());inp.value=tail;hints();draw();fail(bad?'No he podido añadir «'+bad+'». Repítelo o escríbelo.':'')}});
   const mic=micBtn('Decir las direcciones',voz.put);$('dlg').addEventListener('close',()=>{if(dict_&&dict_.b==mic)dict_.stop()},{once:true});
   inp.oninput=()=>{voz.hand();fail();hints()};inp.onkeydown=e=>{e.stopPropagation();if(e.key=='Enter'&&!e.isComposing){e.preventDefault();commit()}};
-  dialog('Correos preferentes',[para('Sus correos salen resaltados en Recibidos y juntos en «Correos preferentes», en el menú.'),el('div',{className:'vadd'},inp,mic||'',el('button',{type:'button',textContent:'Añadir',onclick:commit}),mic?el('small',{className:'msay',textContent:SAYHELP+' No cambia nada hasta pulsar «Guardar la lista».'}):''),err,sug,rows,
+  draw();dialog('Correos preferentes',[para('Sus correos salen resaltados en Recibidos y juntos en «Correos preferentes», en el menú. Para quitar a alguien, pulsa su ✕ y después «Guardar la lista».'),el('div',{className:'vadd'},inp,mic||'',el('button',{type:'button',textContent:'Añadir',onclick:commit}),mic?el('small',{className:'msay',textContent:SAYHELP+' No cambia nada hasta pulsar «Guardar la lista».'}):''),err,sug,rows,
     el('button',{type:'button',className:'pri',textContent:'Guardar la lista',onclick:guard(async()=>{if(!commit())return;$('dlg').close();await vipSet(l.filter(v=>!old.includes(v.e)),old.filter(e=>!l.some(v=>v.e==e)));if(mode=='mail')await mail()})})],'Cancelar');
 }
 
@@ -2445,15 +2445,41 @@ const inArch=()=>mbox=='NOLAB'||mbox.startsWith('L:'),mname=()=>mbox=='NOLAB'?'S
 const COMMON_=/^(info|admin|administracion|administrador|contacto|contact|correo|mail|email|hola|ventas|comercial|facturacion|facturas|clientes|soporte|support|atencion.*|servicios?|oficina|gestion|no-?reply|no-?responder|notificaciones|notifications?)$/;
 const folderOf=e=>{const[a,b]=vipKey(e).split('@'),n=(COMMON_.test(fold(a))&&b?a+' ('+b+')':a||'').replace(/\//g,'-').slice(0,120);return n||'Otros'};
 async function mlabels(){const l=((await gm('labels')).labels||[]).filter(x=>x.name.toLowerCase().startsWith(ARCHV.toLowerCase()+'/')).map(x=>({id:x.id,n:x.name.slice(ARCHV.length+1)}));l.forEach(x=>mlab.set(x.id,x.n));return l}
+// Gmail no admite una etiqueta llamada solo «Archivados» (es un nombre reservado), pero sí «Archivados/nombre», sin crear la de arriba
+const foldName=s=>s.replace(/[\/\\]/g,'-').replace(/\s+/g,' ').trim().slice(0,100);
+/* Pregunta la carpeta. «to» es la que toca a cada remitente: la última en la que se guardó un correo suyo o, si no hay, una con su nombre */
+function mfolderAsk(l,all){
+  const names=[...new Set(l.map(x=>x.to))],has=n=>all.some(x=>x.n.toLowerCase()==n.toLowerCase()),one=names.length==1;
+  return new Promise(ok=>{
+    const go_=n=>{ok(n);$('dlg').close()},inp=el('input',{type:'text',maxLength:100,placeholder:'Nombre de la carpeta',ariaLabel:'Nombre de la carpeta nueva',autocomplete:'off'});
+    const make=()=>{const n=foldName(inp.value);if(!n)return inp.focus();go_(all.find(x=>x.n.toLowerCase()==n.toLowerCase())?.n||n)};
+    inp.onkeydown=e=>{e.stopPropagation();if(e.key=='Enter'&&!e.isComposing){e.preventDefault();make()}};
+    const rest=all.filter(x=>!one||x.n!=names[0]).sort((a,b)=>a.n.localeCompare(b.n,'es'));
+    dialog('¿En qué carpeta lo guardo?',[
+      el('button',{type:'button',className:'pri',textContent:one?(has(names[0])?'En «'+names[0]+'»':'Crear la carpeta «'+names[0]+'»'):'Cada uno en la de su remitente',onclick:()=>go_(true)}),
+      rest.length?el('label',{},'O en otra carpeta'):null,
+      rest.length?el('div',{className:'cmds'},...rest.map(x=>el('button',{type:'button',className:'cmd mfc',onclick:()=>go_(x.n)},ic('folder'),el('span',{textContent:x.n})))):null,
+      el('label',{},'O crear una con otro nombre'),el('div',{className:'vadd'},inp,el('button',{type:'button',textContent:'Crear',onclick:make}))],'Cancelar');
+    const d=$('dlg'),end=()=>{if(d.open)return;d.removeEventListener('close',end);setTimeout(()=>ok(null))};d.addEventListener('close',end);
+  });
+}
 async function marchive(ids){
-  const l=await pool_(ids,async id=>{const m=mcache.get(id)?.m||(await gm(`threads/${id}?${MMETA}&fields=messages(${MF})`)).messages||[],p=[...m].reverse().flatMap(x=>people(headOf(x,'from'))).find(x=>!mine_(x.e));return{id,to:folderOf(p?.e||''),was:m.some(x=>x.labelIds?.includes('INBOX'))}});
-  const all=await mlabels(),find_=n=>all.find(x=>x.n.toLowerCase()==n.toLowerCase());
-  const make=async name=>{try{return await gm('labels',{name,labelListVisibility:'labelShow',messageListVisibility:'show'})}catch(e){if(/exist|conflict/i.test(e.message))return null;throw e}};
-  if(!all.length)await make(ARCHV);
-  for(const n of new Set(l.map(x=>x.to)))if(!find_(n)){const x=await make(ARCHV+'/'+n);if(x)all.push({id:x.id,n});else all.push(...(await mlabels()).filter(y=>!all.some(z=>z.id==y.id)))}
-  for(const x of l){x.lab=find_(x.to)?.id;if(!x.lab)throw Error('no se ha podido crear la carpeta '+x.to)}
+  online();
+  const all=await mlabels(),isA=new Map(all.map(x=>[x.id,x.n]));
+  const l=await pool_(ids,async id=>{const m=mcache.get(id)?.m||(await gm(`threads/${id}?${MMETA}&fields=messages(${MF})`))?.messages||[],p=[...m].reverse().flatMap(x=>people(headOf(x,'from'))).find(x=>!mine_(x.e));return{id,e:vipKey(p?.e),was:m.some(x=>x.labelIds?.includes('INBOX')),old:[...new Set(m.flatMap(x=>x.labelIds||[]))].filter(x=>isA.has(x))}});
+  const last=new Map(await pool_([...new Set(l.map(x=>x.e))],async e=>{
+    if(!e||!all.length||!vipOk(e))return[e,''];
+    try{const t=(await gm('threads?maxResults=1&fields=threads(id)&q='+encodeURIComponent('from:'+e+' has:userlabels -in:inbox')))?.threads?.[0];if(!t)return[e,''];
+      return[e,isA.get(((await gm(`threads/${t.id}?format=minimal&fields=messages(labelIds)`))?.messages||[]).flatMap(m=>m.labelIds||[]).find(x=>isA.has(x)))||'']}catch(x){return[e,'']}
+  }));
+  for(const x of l){const n=folderOf(x.e);x.to=last.get(x.e)||all.find(y=>y.n.toLowerCase()==n.toLowerCase())?.n||n}
+  const pick=await mfolderAsk(l,all);if(!pick)return;if(pick!==true)for(const x of l)x.to=pick;
+  const find_=n=>all.find(x=>x.n.toLowerCase()==n.toLowerCase());
+  const make=async name=>{try{return await gm('labels',{name,labelListVisibility:'labelShow',messageListVisibility:'show'})}catch(e){if(/exist|conflict/i.test(e.message))return null;if(/invalid label/i.test(e.message))throw Error('Gmail no admite ese nombre de carpeta. Prueba con otro');throw e}};
+  for(const n of new Set(l.map(x=>x.to)))if(!find_(n)){const x=await make(ARCHV+'/'+n);if(x){all.push({id:x.id,n});mlab.set(x.id,n)}else all.push(...(await mlabels()).filter(y=>!all.some(z=>z.id==y.id)))}
+  for(const x of l){x.lab=find_(x.to)?.id;if(!x.lab)throw Error('no se ha podido crear la carpeta '+x.to);x.old=x.old.filter(o=>o!=x.lab)}
   const by=new Map(l.map(x=>[x.id,x])),one=new Set(l.map(x=>x.to)).size==1?' en la carpeta «'+l[0].to+'»':'';
-  return mmany(ids,'Archivando',id=>gm(`threads/${id}/modify`,{addLabelIds:[by.get(id).lab],removeLabelIds:['INBOX']}),'archivado'+one,'archivados'+one,id=>gm(`threads/${id}/modify`,{addLabelIds:by.get(id).was?['INBOX']:[],removeLabelIds:[by.get(id).lab]}));
+  return mmany(ids,'Archivando',id=>gm(`threads/${id}/modify`,{addLabelIds:[by.get(id).lab],removeLabelIds:['INBOX',...by.get(id).old]}),'archivado'+one,'archivados'+one,id=>{const x=by.get(id);return gm(`threads/${id}/modify`,{addLabelIds:[...(x.was?['INBOX']:[]),...x.old],removeLabelIds:[x.lab]})});
 }
 // Lista de carpetas, con cuántos correos hay en cada una. Las que se quedan vacías no salen
 async function mfolders(n){

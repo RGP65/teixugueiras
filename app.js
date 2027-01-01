@@ -2569,31 +2569,11 @@ function mbody(m,box,to,cc){
   const p=parts(m),list=l=>l.map(x=>x.n?x.n+' <'+x.e+'>':x.e).join(', '),atts=p.files.filter(a=>!a.inl);
   box.append(el('p',{className:'mto'},'Para: '+(list(to)||'—'),...(cc.length?[el('br'),'Copia: '+list(cc)]:[]),el('br'),mday(m.internalDate,true)));
   if(p.html)box.append(...mhtml(m,p));else box.append(mtext(p.text||'(sin texto)'));
-  if(waTest())box.append(el('div',{className:'mact'},mbtn('send','Mandar a WhatsApp',()=>{const f=people(headOf(m,'from'))[0];waSend({subject:headOf(m,'subject')||'',from:f?nameOf(f):'',body:p.text||plainOf(p.html||''),names:atts.map(a=>a.name),files:()=>mload(m,atts)})})));
   if(!atts.length)return;
   const about=headOf(m,'subject')+' '+atts.map(a=>a.name).join(' ');
   box.append(el('div',{className:'matt'},el('strong',{textContent:count(atts.length,'adjunto','adjuntos')}),...atts.map(a=>{const f={id:m.id+a.name,name:a.name,mimeType:a.type,size:a.size};
     const b=el('button',{type:'button',title:a.name,onclick:()=>popup([{i:'open',t:'Ver',f:async()=>{const x=await mload(m,[a]);f.blob=x[0];f.mimeType=x[0].type;await view(f)}},{i:'folder',t:'Guardar en Drive…',f:async()=>mailKeep(await mload(m,[a]),about)},{i:'offline',t:'Descargar',f:async()=>saveBlob((await mload(m,[a]))[0],a.name)}],b)},ic(LOOK[look(f)]?.[0]||'text'),el('span',{},el('b',{textContent:a.name}),el('small',{textContent:size(a.size)})));return b}),
     atts.length>1?mbtn('folder','Guardar todos en Drive…',async()=>mailKeep(await mload(m,atts),about)):null));
-}
-/* EN PRUEBAS: mandar un correo a WhatsApp. Oculto salvo en los aparatos donde se abra la app una vez con ?whatsapp=1 (con ?whatsapp=0 se quita).
-   WhatsApp no deja elegir el grupo ni enviar desde fuera: se abre con el texto puesto y el usuario elige y envía */
-const waTest=()=>{const v=new URLSearchParams(location.search).get('whatsapp');try{if(v=='1')localStorage.waTest='1';else if(v=='0')localStorage.removeItem('waTest');return localStorage.waTest=='1'}catch(e){return v=='1'}};waTest();
-const waText=x=>[x.subject.trim()&&'*'+x.subject.trim().replace(/\*/g,'')+'*',x.from?'De: '+x.from:null,'',x.body.replace(/\r/g,'').replace(/[ \t]+$/gm,'').replace(/\n{3,}/g,'\n\n').trim(),x.names.length&&'\nAdjuntos: '+x.names.join(', ')].filter(s=>s!==0&&s!=null&&s!==false).join('\n').trim();
-// Windows no admite direcciones de más de unos 2.000 caracteres: el texto largo va copiado, para pegarlo
-const waLink=t=>{const u='whatsapp://send?text='+encodeURIComponent(t);return PC&&u.length>1900?'whatsapp://':u};
-const waGo=u=>el('a',{href:u}).click();
-function waSend(x){
-  const area=el('textarea',{rows:9,value:waText(x),ariaLabel:'Mensaje para WhatsApp'}),n=x.names.length;
-  const open=mbtn('send','Abrir WhatsApp',async()=>{const t=area.value.trim();if(!t)return area.focus();const u=waLink(t);if(PC)await navigator.clipboard.writeText(t).catch(()=>{});waGo(u);
-    if(u=='whatsapp://')toast('El mensaje es largo: elige el grupo y pégalo con Ctrl + V.')},'pri wgo');
-  const more=n?mbtn(PC?'offline':'clip',PC?'Descargar '+count(n,'adjunto','adjuntos'):'Mandar '+count(n,'adjunto','adjuntos'),async()=>{
-    const l=await x.files();if(PC){l.forEach(f=>saveBlob(f,f.name));return toast('En la carpeta Descargas: arrástralos a WhatsApp.')}
-    if(!navigator.canShare?.({files:l}))throw Error('Android no deja compartir estos archivos');
-    // Compartir exige un toque reciente: si la descarga ha tardado, se pide otro
-    const go=()=>navigator.share({files:l}).catch(e=>{if(e.name=='NotAllowedError')return dialog('Adjuntos listos',[btn('Elegir WhatsApp',go)],'Cancelar');if(e.name!='AbortError')throw e});await go();
-  },'wgo'):null;
-  dialog('Mandar a WhatsApp (en pruebas)',[para('Revísalo: lo leerá todo el grupo. Después, en WhatsApp, elige el grupo y pulsa enviar.'),area,open,more],'Cerrar');area.setSelectionRange(0,0);area.scrollTop=0;
 }
 async function mload(m,l){const r=await run('Descargando',l,a=>attFile(m,a),2);if(r.bad.length)throw r.bad[0][1];if(r.ok.length<l.length)throw Error('descarga cancelada');return l.map(a=>r.ok.find(x=>x[0]==a)[1])}
 // Texto sencillo: con los colores de la app y los enlaces activos
@@ -2837,6 +2817,8 @@ function sayMails(o){
       if(end){base=null;skip=false}
     }};
 }
+// Pinchar en cualquier parte de la fila (también en su nombre) lleva a la casilla para escribir
+const rowGo=(row,inp)=>{row.addEventListener('click',e=>{if(!e.target.closest('button,input,.mdubs,.msug,.mchip')&&!String(getSelection()))inp.focus()});return row};
 function recips(label,l,hint){
   const box=el('div',{className:'mrec'}),inp=el('input',{type:'text',inputMode:'email',autocomplete:'off',spellcheck:false,ariaLabel:label,placeholder:hint||''}),chips=el('span',{className:'mchips'}),sug=el('div',{className:'msug',hidden:true}),dub=el('div',{className:'mdubs'}),now_=el('div',{className:'mdubs'}),liv=sayLive(now_,()=>voz);inp.setAttribute('autocapitalize','none');
   const draw=()=>{dub.replaceChildren(...l.filter(p=>p.q).map(p=>sayPick(p,(e,k,x)=>{voz.chose(p,k,x);p.e=e;p.n=agenda().l[e]?.n||'';touch();draw()},()=>{voz.okay(p);delete p.q;draw()})));chips.replaceChildren(...l.map((p,i)=>el('span',{className:'mchip'+(MAILRE.test(p.e)?'':' bad'),title:p.e},el('span',{textContent:p.n||p.e}),ib('close','Quitar '+(p.n||p.e),()=>{voz.hand();l.splice(i,1);touch();draw()}))))};
@@ -2859,7 +2841,7 @@ function recips(label,l,hint){
       const t=bad?'No he podido añadir «'+bad+'». Repítelo o escribe su dirección.':end&&tail&&!tail.includes('@')&&!/^[a-z]{0,3}$|\d/.test(tail)&&!suggest(tail,new Set()).length?'No tengo guardado a «'+tail+'». Di o escribe su dirección.':'';if(t&&t!=told)toast(t);told=t;
     }});
   const mic=micBtn('Decir el nombre o la dirección',voz.put);
-  box.append(el('label',{},el('span',{textContent:label})),el('div',{className:'mline'},chips,inp),mic||'',mic?el('small',{className:'msay',textContent:SAYHELP}):'',sug,now_,dub);draw();return{box,commit,inp,hints};
+  box.append(el('label',{},el('span',{textContent:label})),el('div',{className:'mline'},chips,inp),mic||'',mic?el('small',{className:'msay',textContent:SAYHELP}):'',sug,now_,dub);rowGo(box,inp);draw();return{box,commit,inp,hints};
 }
 /* Dictado: mientras está encendido va escribiendo lo que oye; se apaga al volver a pulsar */
 let dict_=null;
@@ -2974,7 +2956,7 @@ function write(){
   if(!W)return mail();const w=W,n=begin('write',()=>W?write():mail());crumbs(w.thread&&w.reply?'Responder':'Correo nuevo');shown=[];lastPaint=null;$('cols').hidden=true;$('list').replaceChildren();say('');counts();agendaFill();
   const to=recips('Para',w.to,'Nombre o dirección'),cc=recips('Copia',w.cc),bcc=recips('Oculta',w.bcc),more_=el('button',{type:'button',className:'mcc',textContent:'Copia / Oculta',title:'Añadir copia o copia oculta',onclick:()=>{cc.box.hidden=bcc.box.hidden=false;more_.hidden=true}});
   cc.box.hidden=!w.cc.length;bcc.box.hidden=!w.bcc.length;more_.hidden=!cc.box.hidden&&!bcc.box.hidden;
-  const sub=el('input',{value:w.subject,ariaLabel:'Asunto',oninput:()=>{w.subject=sub.value;w.dirty=true}}),sdub=el('div',{className:'mdubs'}),adub=el('div',{className:'mdubs'}),smic=micBtn('Dictar el asunto',dictTo(sub,sdub));
+  const sub=el('input',{value:w.subject,ariaLabel:'Asunto',placeholder:'Escribe el asunto',oninput:()=>{w.subject=sub.value;w.dirty=true}}),sdub=el('div',{className:'mdubs'}),adub=el('div',{className:'mdubs'}),smic=micBtn('Dictar el asunto',dictTo(sub,sdub));
   const grow=()=>{const y=$('scroll').scrollTop;area.style.height='auto';area.style.height=Math.max(PC?260:190,area.scrollHeight+4)+'px';$('scroll').scrollTop=y};
   const area=el('textarea',{value:w.body,ariaLabel:'Mensaje',placeholder:'Escribe aquí, o pulsa Dictar y habla',spellcheck:true,oninput:()=>{w.body=area.value;w.dirty=true;grow()}});area.lang='es';
   const mic=micBtn('Dictar el mensaje',dictTo(area,adub));if(mic){mic.classList.replace('ib','mb');mic.append(el('span',{textContent:'Dictar'}));new MutationObserver(()=>{mic.lastChild.textContent=mic.classList.contains('on')?'Parar':'Dictar'}).observe(mic,{attributes:true,attributeFilter:['class']})}
@@ -2991,10 +2973,10 @@ function write(){
     }finally{busy='';$('job').hidden=true;form.inert=false}
     meet(all,Date.now(),true);agendaSave();if(W==w)W=null;if(n==seq)await(pos>0?step(-1):mail());toast('Correo enviado a '+all.map(nameOf).slice(0,3).join(', ')+(all.length>3?' y '+(all.length-3)+' más':''));
   },'pri');
-  const form=el('div',{className:'mform'},to.box,more_,cc.box,bcc.box,el('div',{className:'mrec'},el('label',{},el('span',{textContent:'Asunto'})),el('div',{className:'mline'},sub),smic,smic?el('small',{className:'msay',textContent:DICHELP}):'',sdub),
+  const form=el('div',{className:'mform'},to.box,more_,cc.box,bcc.box,rowGo(el('div',{className:'mrec'},el('label',{},el('span',{textContent:'Asunto'})),el('div',{className:'mline'},sub),smic,smic?el('small',{className:'msay',textContent:DICHELP}):'',sdub),sub),
     el('div',{className:'mtools'},send,mic,mbtn('clip','Adjuntar',()=>attach(w,()=>pickF.click())),mic?el('small',{className:'msay',textContent:DICHELP}):''),adub,area,files,pickF,
     w.quote?el('details',{},el('summary',{textContent:'Mensaje anterior'}),el('label',{className:'c'},el('input',{type:'checkbox',checked:w.keep,onchange:e=>{w.keep=e.target.checked}}),' Incluirlo al final'),el('pre',{textContent:w.quote})):null,
-    el('div',{className:'mtools'},mbtn('check','Guardar borrador',async()=>{ready();await draftSave()}),waTest()?mbtn('send','Mandar a WhatsApp',()=>{dict_?.stop();waSend({subject:w.subject,from:'',body:w.body,names:w.files.map(f=>f.name),files:async()=>w.files})}):'',mbtn('trash','Descartar',async()=>{if(w.dirty&&!await ask('¿Descartar este correo?',w.draft?'Se pierden los cambios. El borrador guardado sigue en Borradores.':'Se pierde lo que has escrito.',[['Descartar',true]]))return;dict_?.stop();W=null;await(pos>0?step(-1):mail())})));
+    el('div',{className:'mtools'},mbtn('check','Guardar borrador',async()=>{ready();await draftSave()}),mbtn('trash','Descartar',async()=>{if(w.dirty&&!await ask('¿Descartar este correo?',w.draft?'Se pierden los cambios. El borrador guardado sigue en Borradores.':'Se pierde lo que has escrito.',[['Descartar',true]]))return;dict_?.stop();W=null;await(pos>0?step(-1):mail())})));
   $('extra').replaceChildren(form);$('scroll').scrollTop=0;grow();
   if(PC)(w.to.length?area:to.inp).focus();area.setSelectionRange(w.reply?0:area.value.length,w.reply?0:area.value.length);
 }

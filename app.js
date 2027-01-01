@@ -199,7 +199,7 @@ async function start(){
       if(h){base={id:d.id,name:'Mi unidad'};root={id:h.id,name:h.name};stack=[root];links=l.filter(f=>f!=h);cfg.homeId=h.id;saveCfg()}
     }
   }catch(e){$('list').replaceChildren();say('No se ha podido abrir. Pulsa Conectar para volver a intentarlo.');$('login').hidden=false;throw e}
-  if(!base&&!cfg.root)toast('En esta cuenta ('+(cfg.email||'')+') no está la carpeta EDIFICIO. Si te has equivocado de cuenta, pulsa el círculo de arriba a la derecha y elige «Cambiar de cuenta».');
+  if(!base&&!cfg.root)dialog('Esta no es la cuenta de la comunidad',[para('Has entrado con '+(cfg.email||'otra cuenta')+', donde no está la carpeta EDIFICIO. Pulsa «Cambiar de cuenta» y elige la de la comunidad.'),btn('Cambiar de cuenta',()=>login(true))],'Seguir con esta');
   side();await show();mailCount();if(base||cfg.root)everything().then(l=>{if(!dirs_.length)dirs_=l.filter(isDir);spots();
     // Se adelanta la lectura del grupo de WhatsApp (solo en memoria) para que la primera búsqueda no espere
     setTimeout(()=>chatFiles(l).filter(canChat).forEach(f=>chatLoad(f).catch(()=>{})),1500)}).catch(()=>{});
@@ -625,9 +625,6 @@ function side(){
   const q=me?.storageQuota;
   if(q){const p=q.limit?q.usage/q.limit:0,i=el('i');i.style.width=Math.min(100,p*100)+'%';if(p>.9)i.style.background='#e5695f';
     s.append(el('div',{id:'quota'},...(q.limit?[el('span',{className:'bar'},i)]:[]),el('small',{textContent:q.limit?`${size(q.usage)} de ${size(q.limit)} usados`:size(q.usage)+' usados'})));}
-  const a=$('acct');a.hidden=!me;a.title=me?.user?.emailAddress||'';
-  if(me){const u=me.user||{},letter=el('b',{textContent:(u.displayName||'?')[0]});a.replaceChildren(letter,el('span',{textContent:u.emailAddress||''}));a.title=u.emailAddress||'';
-    if(u.photoLink){const im=el('img',{alt:'',referrerPolicy:'no-referrer'});im.onload=()=>letter.replaceWith(im);im.src=u.photoLink}}
   buttons();
 }
 function drawer(on){watch_('side',on&&(()=>drawer(false)));$('side').classList.toggle('open',on);$('shade').hidden=!on}
@@ -2753,7 +2750,6 @@ function settings(){
 for(const[id,i]of[['ham','menu'],['back','left'],['fwd','right'],['up','up'],['sortb','sort'],['det','info']])$(id).append(ic(i));$('find').prepend(ic('search'));
 $('login').onclick=$('again').onclick=guard(()=>login());
 $('noauth').onclick=()=>{$('auth').hidden=true;stop=true;waiting?.ko(Error('la sesión no se ha renovado'));waiting=null};
-$('acct').onclick=e=>popup([{i:'users',t:me.user?.emailAddress||'Tu cuenta',x:true},{i:'refresh',t:'Cambiar de cuenta',f:()=>login(true)},{i:'open',t:'Gestionar almacenamiento',f:()=>{window.open(withAcct('https://drive.google.com/settings/storage'),'_blank','noopener')}},{i:'gear',t:'Ajustes',f:settings}],e.currentTarget);
 $('back').onclick=guard(()=>step(-1));$('fwd').onclick=guard(()=>step(1));$('up').onclick=guard(up);$('det').onclick=info;
 $('view').onclick=()=>toggle('grid')();$('sortb').onclick=e=>popup(sortMenu(),e.currentTarget);
 /* Barra de abajo del móvil */

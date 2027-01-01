@@ -57,6 +57,7 @@ const P={
   mic:'<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.500 11a6.500 6.500 0 0 0 13 0M12 17.500V21M9 21h6"/>',
   search:'<circle cx="11" cy="11" r="6.500"/><path d="m16 16 4 4"/>',grid:'<rect x="4" y="4" width="6.500" height="6.500" rx="1"/><rect x="13.500" y="4" width="6.500" height="6.500" rx="1"/><rect x="4" y="13.500" width="6.500" height="6.500" rx="1"/><rect x="13.500" y="13.500" width="6.500" height="6.500" rx="1"/>',list:'<path d="M9 6h11M9 12h11M9 18h11M4 6h.1M4 12h.1M4 18h.1"/>',
   sort:'<path d="M7 5v14m-3-3 3 3 3-3M13 7h7M13 12h5M13 17h3"/>',info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.1"/>',dots:'<path d="M12 5.500h.1M12 12h.1M12 18.500h.1" stroke-width="3"/>',close:'<path d="m6 6 12 12M18 6 6 18"/>',
+  mail:'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m4 7 8 6 8-6"/>',inbox:'<path d="M4 13 6.500 5h11L20 13v6H4zM4 13h5l1 2.500h4l1-2.500h5"/>',send:'<path d="M20 4 3.500 10.500l6.500 3 3 6.500zM20 4 10 13.500"/>',reply:'<path d="M10 6 4 11.500 10 17v-3.500c5 0 8 1 10 4.500 0-6-4-9.500-10-9.500z"/>',box:'<path d="M4 4h16v4H4zM5.500 8v12h13V8M10 12h4"/>',clip:'<path d="m8 12.500 6-6a3 3 0 0 1 4.300 4.300l-7.800 7.800a5 5 0 0 1-7-7L11 4"/>',
   home:'<path d="m4 11 8-7 8 7v9h-5v-6H9v6H4z"/>',clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.500 2"/>',star:'<path d="m12 3.500 2.600 5.400 5.900.800-4.300 4.100 1 5.900-5.200-2.800-5.200 2.800 1-5.900L3.500 9.700l5.900-.800z"/>',users:'<circle cx="9" cy="8.500" r="3.500"/><path d="M3 20c0-4 3-6 6-6s6 2 6 6M16 5.500a3.500 3.500 0 0 1 0 6.500M18 14.500c2 .800 3 2.800 3 5.500"/>',
   trash:'<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/>',offline:'<path d="M12 4v11m-4-4 4 4 4-4M5 20h14"/>',upload:'<path d="M12 16V5m-4 4 4-4 4 4M5 20h14"/>',gear:'<circle cx="12" cy="12" r="3"/><path d="M12 3v3m0 12v3M3 12h3m12 0h3M5.600 5.600l2.200 2.200m8.400 8.400 2.200 2.200m0-12.800-2.200 2.200m-8.400 8.400-2.200 2.200"/>',
   edit:'<path d="M5 19h4L19.500 8.500l-4-4L5 15z"/>',move:'<path d="M3 6.500A1.500 1.500 0 0 1 4.500 5h4l2 2.500h9A1.500 1.500 0 0 1 21 9v9a1.500 1.500 0 0 1-1.500 1.500h-15A1.500 1.500 0 0 1 3 18z"/><path d="M8 13.500h7m-3-3 3 3-3 3"/>',copy:'<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V4H4v12h4"/>',cut:'<circle cx="6" cy="18" r="2.500"/><circle cx="18" cy="18" r="2.500"/><path d="M8 16 17 4M16 16 7 4"/>',paste:'<path d="M8 5H5v16h14V5h-3"/><rect x="8" y="3" width="8" height="4" rx="1"/>',
@@ -151,6 +152,8 @@ function toast(text,undo){
 async function undoLast(){const u=lastUndo;if(!u)throw Error('no hay nada que deshacer');if(busy)throw Error('espera a que termine la tarea en curso');lastUndo=null;$('toast').hidden=true;await u()}
 
 /* ---------- Sesión y llamadas a Google ---------- */
+const DRIVE_='https://www.googleapis.com/auth/drive',MAIL_='https://www.googleapis.com/auth/gmail.modify',GM='https://gmail.googleapis.com/gmail/v1/users/me/';
+let mailOn=false,mailChecked=false;
 const valid=()=>!!token&&Date.now()<expires;
 function dropToken(){token='';sessionStorage.removeItem('tk');$('login').hidden=false}
 function session(){
@@ -163,21 +166,23 @@ function session(){
   }
   return waiting.p;
 }
-function reset(){tally=new Map();tallyOf=null;idx=null;clearTimeout(idxSave);found.clear();veil=new Set();veilAt=0;veilJob=null;outside=[];asides=[];wide_=wideNext=false;base=null;links=[];dirs_=[];stack=[];tree=null;root=null;me=null;hist=[];pos=-1;clip=null;lastUndo=null;track();clearSel();side()}
-function login(other){
+function reset(){mailReset();tally=new Map();tallyOf=null;idx=null;clearTimeout(idxSave);found.clear();veil=new Set();veilAt=0;veilJob=null;outside=[];asides=[];wide_=wideNext=false;base=null;links=[];dirs_=[];stack=[];tree=null;root=null;me=null;hist=[];pos=-1;clip=null;lastUndo=null;track();clearSel();side()}
+// El permiso del correo se pide aparte, la primera vez que se entra en él: sin él, los archivos funcionan igual
+function login(other,post_){
   if(!cfg.client)return settings();
   if(!window.google?.accounts){loadGoogle();throw Error('todavía no hay conexión con Google; prueba otra vez en unos segundos')}
   if(other&&busy)throw Error('espera a que termine la tarea en curso');
-  google.accounts.oauth2.initTokenClient({client_id:cfg.client,scope:'https://www.googleapis.com/auth/drive',prompt:other?'select_account':'',login_hint:other?undefined:cfg.email,
+  google.accounts.oauth2.initTokenClient({client_id:cfg.client,scope:DRIVE_+(post_||cfg.mail?' '+MAIL_:''),prompt:other?'select_account':'',login_hint:other?undefined:cfg.email,
     error_callback:e=>toast(e.type=='popup_failed_to_open'?'El navegador ha bloqueado la ventana de Google. Permite las ventanas emergentes para esta página.':'No se ha completado el acceso a Google.'),
     callback:guard(async r=>{
       if(!r.access_token)throw Error(r.error||'acceso no concedido');
-      token=r.access_token;expires=Date.now()+(+r.expires_in-60)*1000;
-      sessionStorage.tk=JSON.stringify({token,expires,client:cfg.client});
+      token=r.access_token;expires=Date.now()+(+r.expires_in-60)*1000;mailOn=(r.scope||'').includes(MAIL_);mailChecked=false;if(mailOn&&!cfg.mail){cfg.mail=true;saveCfg()}
+      sessionStorage.tk=JSON.stringify({token,expires,client:cfg.client,mail:mailOn});
       $('auth').hidden=true;$('login').hidden=true;
       if(waiting){waiting.ok();waiting=null}
       if(other)reset();
       if(!root)await start();
+      if(post_){if(!mailOn)throw Error('Google no ha dado el permiso del correo. Vuelve a probar y marca todas las casillas');const g=mgoal||mail;mgoal=null;return g()}
     })}).requestAccessToken();
 }
 async function start(){
@@ -194,7 +199,7 @@ async function start(){
     }
   }catch(e){$('list').replaceChildren();say('No se ha podido abrir. Pulsa Conectar para volver a intentarlo.');$('login').hidden=false;throw e}
   if(!base&&!cfg.root)toast('En esta cuenta ('+(cfg.email||'')+') no está la carpeta EDIFICIO. Si te has equivocado de cuenta, pulsa el círculo de arriba a la derecha y elige «Cambiar de cuenta».');
-  side();await show();if(base||cfg.root)everything().then(l=>{if(!dirs_.length)dirs_=l.filter(isDir);spots();
+  side();await show();mailCount();if(base||cfg.root)everything().then(l=>{if(!dirs_.length)dirs_=l.filter(isDir);spots();
     // Se adelanta la lectura del grupo de WhatsApp (solo en memoria) para que la primera búsqueda no espere
     setTimeout(()=>chatFiles(l).filter(canChat).forEach(f=>chatLoad(f).catch(()=>{})),1500)}).catch(()=>{});
 }
@@ -211,7 +216,7 @@ async function api(url,opt={},tries=0){
     if(tries<5&&(r.status==429||/rateLimit/i.test(err.errors?.[0]?.reason||'')||(read&&r.status>=500)))return again();
     throw Error(err.message||'error '+r.status);
   }
-  if(!read)idxTouch();
+  if(!read&&!url.includes('gmail.googleapis.com'))idxTouch();
   return r;
 }
 const send=(url,method,body)=>api(url,{method,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
@@ -409,8 +414,8 @@ const loose=l=>{l.forEach(f=>{f.trail=[root];f.loose=true});return l};
 
 /* ---------- Navegación ---------- */
 function begin(m,again){
-  wide_=false;APART.forEach(a=>{a.now=a.own=false});  if(!replay)hush();money_=null;chat_=null;mode=m;current=again;moneyQ=[];$('year').hidden=true;focusOn=null;anchor=-1;closePop();
-  if(!replay){hist.length=['search','saved'].includes(m)&&hist[pos]?.m==m?pos:pos+1;hist.push({m,again});pos=hist.length-1;track()}
+  dict_?.stop();wide_=false;APART.forEach(a=>{a.now=a.own=false});  if(!replay)hush();money_=null;chat_=null;mode=m;current=again;moneyQ=[];$('year').hidden=true;focusOn=null;anchor=-1;closePop();
+  if(!replay){hist.length=['search','saved','mail'].includes(m)&&hist[pos]?.m==m?pos:pos+1;hist.push({m,again});pos=hist.length-1;track()}
   clearSel();$('extra').replaceChildren();buttons();return ++seq;
 }
 const quiet=fn=>{replay=true;try{return fn()}finally{replay=false}};
@@ -418,7 +423,9 @@ const quiet=fn=>{replay=true;try{return fn()}finally{replay=false}};
 const track=()=>{if(!PC)watch_('nav',pos>0&&(()=>guard(()=>step(-1))()))};
 function step(d){const e=hist[pos+d];if(!e)return;pos+=d;track();return quiet(e.again)}
 const reload=async()=>{tree=null;keepScope();if(current)await quiet(current)};
+const MAILS=['mail','read','write'];
 function buttons(){
+  document.body.classList.toggle('mailing',MAILS.includes(mode));for(const i of['mailb','d_mail'])$(i)?.classList.toggle('on',MAILS.includes(mode));
   $('back').disabled=pos<1;$('fwd').disabled=pos>=hist.length-1;$('up').disabled=!root||mode=='folder'&&stack.length<2;
   $('view').replaceChildren(ic(cfg.grid?'list':'grid'));$('det').classList.toggle('on',!!cfg.info);
   document.querySelectorAll('#side>.go').forEach(b=>b.classList.toggle('on',!!b.dataset.k&&b.dataset.k==(mode=='folder'?stack.length==1&&here().id==root?.id?'home':'pin'+here()?.id:mode)));spots();
@@ -458,7 +465,7 @@ const inside=text=>virtual('Documentos que contienen «'+text+'»',async()=>{ask
   return split(loose(await query(q,{max:1000})));
 },{search:true,empty:'Google no encuentra ese texto en ningún documento.'});
 function up(){
-  online();if(mode!='folder')return show();
+  online();if(mode=='read'||mode=='write')return mail();if(mode!='folder')return show();
   if(stack.length<2)return;const p=stack[stack.length-2];return p.view?p.view():go(stack.slice(0,-1));
 }
 async function openItem(f){
@@ -680,7 +687,7 @@ const MENUS={
   Archivo:()=>[...newMenu(),'-',{i:'offline',t:'Copiar al '+DEV+' lo marcado',f:()=>copyOut(chosen())},...(PC?[{i:'check',t:'Guardar sin conexión lo marcado',f:()=>keep(chosen())}]:[]),{i:'table',t:'Exportar la lista a Excel',f:csv},'-',{i:'gear',t:'Ajustes',f:settings}],
   Editar:()=>[{i:'undo',t:'Deshacer',k:'Ctrl+Z',x:!lastUndo,f:undoLast},'-',{i:'cut',t:'Cortar',k:'Ctrl+X',f:()=>take(true)},{i:'copy',t:'Copiar',k:'Ctrl+C',f:()=>take(false)},{i:'paste',t:'Pegar aquí',k:'Ctrl+V',x:!clip,f:paste},'-',{i:'edit',t:'Renombrar',k:'F2',f:()=>rename(chosen())},{i:'move',t:'Mover a…',k:'M',f:()=>move(chosen())},{i:'trash',t:'Enviar a la papelera',k:'Supr',f:()=>trash(chosen())},'-',{i:'check',t:'Marcar todo',k:'Ctrl+A',f:()=>pickAll(true)},{i:'refresh',t:'Invertir la selección',f:()=>{const s=new Set(sel.keys());shown.forEach(f=>pick(f,!s.has(f.id),true));selbar()}},{i:'close',t:'Quitar la selección',k:'Esc',f:clearSel}],
   Ver:()=>[{i:'list',t:'Lista',c:!cfg.grid,f:toggle('grid',false)},{i:'grid',t:'Cuadrícula',k:'V',c:cfg.grid,f:toggle('grid',true)},...(cfg.grid?[['s','Miniaturas pequeñas'],['m','Miniaturas medianas'],['l','Miniaturas grandes']].map(([k,t])=>({i:'image',t,c:(cfg.tile||'m')==k,f:toggle('tile',k)})):[{i:'list',t:'Filas compactas',c:cfg.dense,f:toggle('dense')}]),'-',...sortMenu(),'-',{i:'info',t:'Panel de detalles',k:'I',c:cfg.info,f:info},{i:'menu',t:'Ocultar el panel lateral',c:cfg.noside,f:toggle('noside')},{i:'image',t:'Ocultar la foto de cabecera',c:cfg.nofoto,f:toggle('nofoto')},{i:'full',t:'Pantalla completa',k:'F',f:full},{i:'refresh',t:'Actualizar',k:'R',f:reload},'-',...THEMES.map(([k,t])=>({i:'paint',t:'Aspecto '+t.toLowerCase(),c:(cfg.theme||'dark')==k,f:toggle('theme',k)}))],
-  Ir:()=>[{i:'left',t:'Atrás',k:'Alt+←',x:pos<1,f:()=>step(-1)},{i:'right',t:'Adelante',k:'Alt+→',x:pos>=hist.length-1,f:()=>step(1)},{i:'up',t:'Subir un nivel',k:'Retroceso',f:up},'-',...PLACES.map(p=>({i:p[1],t:p[2],f:p[3]})),...(pins().length?['-',...pins().map(p=>({i:'pin',t:p.name,f:()=>[...document.querySelectorAll('#side .go')].find(b=>b.dataset.k=='pin'+p.id)?.click()}))]:[])],
+  Ir:()=>[{i:'left',t:'Atrás',k:'Alt+←',x:pos<1,f:()=>step(-1)},{i:'right',t:'Adelante',k:'Alt+→',x:pos>=hist.length-1,f:()=>step(1)},{i:'up',t:'Subir un nivel',k:'Retroceso',f:up},'-',{i:'mail',t:'Correo',f:mail},...PLACES.map(p=>({i:p[1],t:p[2],f:p[3]})),...(pins().length?['-',...pins().map(p=>({i:'pin',t:p.name,f:()=>[...document.querySelectorAll('#side .go')].find(b=>b.dataset.k=='pin'+p.id)?.click()}))]:[])],
   'Búsquedas':()=>topicMenu(),
   Herramientas:()=>TOOLS,
   Ayuda:()=>[{i:'search',t:'Buscar una acción…',k:'Ctrl+K',f:palette},{i:'key',t:'Atajos de teclado',k:'?',f:keys}]
@@ -693,6 +700,7 @@ function info(){cfg.info=!cfg.info;saveCfg();detail();buttons()}
 // Cierra la app. Si queda algo subiéndose, avisa antes
 async function quit(){
   if(busy&&await ask('Hay una tarea en marcha','Si sales ahora, se quedará a medias.',[['Salir de todas formas','go'],['Seguir en la app','no']])!='go')return;
+  if(W?.dirty&&await ask('Tienes un correo a medias','Si sales ahora, se pierde.',[['Guardarlo en Borradores y salir','save'],['Salir sin guardarlo','go']]).then(async a=>{if(a=='save')await draftSave(true);return!a}))return;
   hush();window.close();setTimeout(()=>PC?toast('El navegador no deja cerrar esta ventana desde aquí. Ciérrala con Alt+F4.'):bye(),900);
 }
 /* Chrome no deja que una app se cierre sola si el visor de Google ha navegado por dentro (cuenta como historial) y eso no se puede deshacer.
@@ -708,12 +716,12 @@ function bye(){
 }
 const full=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen();
 function itemMenu(f,opt={}){
-  if(sel.size>1&&sel.has(f.id)&&mode!='saved'&&mode!='trash')return[{i:'offline',t:'Copiar al '+DEV,f:()=>copyOut(chosen())},{i:'check',t:'Guardar sin conexión',f:()=>keep(chosen())},'-',{i:'cut',t:'Cortar',f:()=>take(true)},{i:'copy',t:'Copiar',f:()=>take(false)},{i:'move',t:'Mover a…',f:()=>move(chosen())},{i:'edit',t:'Renombrar en lote',f:()=>rename(chosen())},{i:'star',t:'Destacar',f:()=>star(chosen(),true)},{i:'pin',t:'Añadir a una búsqueda…',f:()=>tagTo(chosen())},'-',{i:'trash',t:'Enviar a la papelera',d:true,f:()=>trash(chosen())}];
+  if(sel.size>1&&sel.has(f.id)&&mode!='saved'&&mode!='trash')return[{i:'offline',t:'Copiar al '+DEV,f:()=>copyOut(chosen())},{i:'check',t:'Guardar sin conexión',f:()=>keep(chosen())},...(sel.size&&!chosen().some(isDir)?[{i:'mail',t:'Enviar por correo',f:()=>mailFiles(chosen())}]:[]),'-',{i:'cut',t:'Cortar',f:()=>take(true)},{i:'copy',t:'Copiar',f:()=>take(false)},{i:'move',t:'Mover a…',f:()=>move(chosen())},{i:'edit',t:'Renombrar en lote',f:()=>rename(chosen())},{i:'star',t:'Destacar',f:()=>star(chosen(),true)},{i:'pin',t:'Añadir a una búsqueda…',f:()=>tagTo(chosen())},'-',{i:'trash',t:'Enviar a la papelera',d:true,f:()=>trash(chosen())}];
   if(mode=='saved')return[{i:'open',t:'Abrir',f:()=>view(f)},{i:'trash',t:'Quitar de guardados',d:true,f:()=>forget([f])}];
   if(mode=='trash')return[{i:'undo',t:'Restaurar',f:()=>restore([f])}];
   const d=isDir(f),t=f.mimeType==LINK&&!f.shortcutDetails?.targetId?f:target(f),g=gtype(t),file=!isDir(t)&&(!g||EXPORT[g]),w=webEditor(f);
   return[{i:'open',t:'Abrir',f:()=>(opt.open||openItem)(f)},w&&{i:look(f)=='text'?'doc':look(f),t:w.convert?'Convertir y abrir con '+w.name:'Abrir con '+w.name,f:()=>openWeb(f)},{i:'info',t:'Detalles',f:()=>{clearSel();focusOn=f;cfg.info=true;saveCfg();detail();buttons()}},mode!='folder'&&{i:'folder',t:'Ir a su carpeta',f:async()=>{const p=await locate(f);await(p.length==1&&p[0].view?p[0].view():go(p));const x=shown.find(s=>s.id==f.id);if(x)pick(x,true)}},'-',
-    file&&{i:'offline',t:g?'Descargar en PDF':'Descargar',f:()=>saveAs(f)},file&&g&&{i:'offline',t:'Descargar como '+EXPORT[g][2],f:()=>saveAs(f,true)},d&&window.showDirectoryPicker&&{i:'offline',t:'Copiar la carpeta al PC',f:()=>copyOut([f])},(file||d)&&{i:'check',t:'Guardar sin conexión',f:()=>keep([f])},look(f)=='zip'&&extOf(f.name)=='zip'&&{i:'zip',t:'Descomprimir en Drive',f:()=>unpack(f)},'-',
+    file&&{i:'offline',t:g?'Descargar en PDF':'Descargar',f:()=>saveAs(f)},file&&g&&{i:'offline',t:'Descargar como '+EXPORT[g][2],f:()=>saveAs(f,true)},d&&window.showDirectoryPicker&&{i:'offline',t:'Copiar la carpeta al PC',f:()=>copyOut([f])},(file||d)&&{i:'check',t:'Guardar sin conexión',f:()=>keep([f])},file&&{i:'mail',t:'Enviar por correo',f:()=>mailFiles([f])},look(f)=='zip'&&extOf(f.name)=='zip'&&{i:'zip',t:'Descomprimir en Drive',f:()=>unpack(f)},'-',
     {i:'cut',t:'Cortar',f:()=>take(true,[f])},!d&&{i:'copy',t:'Copiar',f:()=>take(false,[f])},{i:'move',t:'Mover a…',f:()=>move([f])},{i:'edit',t:'Renombrar',f:()=>rename([f])},{i:'star',t:f.starred?'Quitar de destacados':'Destacar',f:()=>star([f],!f.starred)},{i:'pin',t:'Añadir a una búsqueda…',f:()=>tagTo([f])},d&&{i:'pin',t:pins().some(p=>p.id==f.id)?'Quitar de ancladas':'Anclar en el panel',f:()=>pin(f)},d&&{i:'paint',t:'Color de la carpeta',f:()=>color(f)},'-',
     {i:'users',t:'Quién tiene acceso',f:()=>access(f)},!d&&!g&&f.mimeType!=LINK&&{i:'history',t:'Versiones anteriores',f:()=>versions(f)},f.webViewLink&&{i:'link',t:'Copiar enlace',f:async()=>{await navigator.clipboard.writeText(f.webViewLink);toast('Enlace copiado. Solo lo abrirá quien tenga permiso.')}},f.webViewLink&&{i:'open',t:'Ver en Google Drive',f:()=>{window.open(withAcct(f.webViewLink),'_blank','noopener')}},'-',{i:'trash',t:'Enviar a la papelera',d:true,f:()=>trash([f])}];
 }
@@ -906,7 +914,7 @@ async function render(x,f){
     picturePane(im);return im;
   }
   if(k=='video'||k=='audio')return el(k,{controls:true,autoplay:true,src:urlOf(b)});
-  if(k=='pdf'&&!PC)return centre(ic('pdf'),el('p',{textContent:'Sin conexión, este PDF se abre con el lector de la tablet o del móvil.'}),el('button',{className:'pri',textContent:'Abrir',onclick:()=>saveBlob(b,x.name)}));
+  if(k=='pdf'&&!PC)return centre(ic('pdf'),el('p',{textContent:'Este PDF se abre con el lector de la tablet o del móvil.'}),el('button',{className:'pri',textContent:'Abrir',onclick:()=>saveBlob(b,x.name)}));
   if(k=='pdf')return el('iframe',{title:x.name,src:urlOf(new Blob([b],{type:'application/pdf'}))});
   if(e=='csv'||e=='tsv')return csvView(decode(await b.arrayBuffer()),e);
   if(k=='text'||k=='code'){
@@ -2211,6 +2219,381 @@ async function voice(){
   $('dlg').addEventListener('close',()=>{off=true;quiet_();release()},{once:true});await listen();
 }
 
+/* ---------- Correo de la cuenta de la comunidad (Gmail) ---------- */
+/* El correo no se guarda en el dispositivo: se lee de Gmail cada vez y solo queda en memoria mientras la app está abierta.
+   Lo único que se guarda es la agenda: nombre y dirección de la gente a la que se ha escrito, para sugerirla */
+const MBOX=[['INBOX','Recibidos','inbox'],['SENT','Enviados','send'],['DRAFT','Borradores','edit'],['STARRED','Destacados','star'],['ALL','Todos','mail'],['SPAM','Spam','shield'],['TRASH','Papelera','trash']];
+let mbox='INBOX',mq='',mcache=new Map(),msel=new Map(),mnum=0,W=null,mimg=new Set(),mgoal=null;
+const mailReset=()=>{mcache.clear();msel.clear();mnum=0;W=null;mimg.clear();mbox='INBOX';mq='';agenda_=null;mailFace()};
+const mbtn=(icon,text,fn,cls='')=>el('button',{type:'button',className:'mb '+cls,title:text,onclick:guard(fn)},ic(icon),el('span',{textContent:text}));
+async function gm(path,body,method){
+  const o=body||method?{method:method||'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body||{})}:{};
+  return gmTry(()=>api(GM+path,o));
+}
+async function gmTry(fn){
+  try{const r=await fn();return r.status==204?null:await r.json().catch(()=>null)}
+  catch(e){
+    if(/insufficient|scope/i.test(e.message)){mailOn=false;throw Error('falta el permiso para usar el correo. Pulsa Correo otra vez y dáselo')}
+    if(/has not been used|is disabled|accessNotConfigured/i.test(e.message))throw Error('falta activar Gmail en el proyecto de Google de la aplicación');
+    throw e;
+  }
+}
+// Correos sin leer, en el botón del menú y en la barra de abajo
+async function mailCount(){
+  if(!mailOn||!root||!valid()||!navigator.onLine)return;
+  try{mnum=(await gm('labels/INBOX')).threadsUnread||0;mailFace()}catch(e){}
+}
+function mailFace(){document.querySelectorAll('.mnum').forEach(b=>{b.textContent=mnum>99?'99+':mnum;b.hidden=!mnum;b.title=count(mnum,'correo sin leer','correos sin leer')})}
+setInterval(()=>{if(!document.hidden)mailCount()},18e4);
+
+/* --- Leer el formato de los mensajes --- */
+const b64in=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
+const word_=s=>(s||'').replace(/(=\?[^?]+\?[bq]\?[^?]*\?=)\s+(?==\?)/gi,'$1').replace(/=\?([^?*]+)[^?]*\?([bq])\?([^?]*)\?=/gi,(m,c,k,t)=>{try{return new TextDecoder(c).decode(/b/i.test(k)?b64in(t):Uint8Array.from(t.replace(/_/g,' ').replace(/=([0-9a-f]{2})/gi,(x,h)=>String.fromCharCode(parseInt(h,16))),c=>c.charCodeAt(0)))}catch(e){return m}});
+const headOf=(m,n)=>word_(m.payload?.headers?.find(h=>h.name.toLowerCase()==n)?.value||'');
+const MAILRE=/^[^\s@<>,;"]+@[^\s@<>,;"]+\.[^\s@<>,;".]+$/;
+function people(s){
+  const out=[];let q=false,cur='';
+  for(const c of(s||'')+','){if(c=='"')q=!q;if(c==','&&!q){const m=cur.match(/^(.*?)<([^<>]+)>\s*$/),e=(m?m[2]:cur).trim(),n=m?m[1].trim().replace(/^"|"$/g,'').replace(/\\(.)/g,'$1').trim():'';if(e.includes('@'))out.push({n:n==e?'':n,e});cur=''}else cur+=c}
+  return out;
+}
+const nameOf=p=>p.n||p.e.split('@')[0],mine_=e=>fold(e)==fold(me?.user?.emailAddress||cfg.email||'');
+const plainOf=h=>{const d=new DOMParser().parseFromString(h,'text/html');d.querySelectorAll('style,script,title').forEach(x=>x.remove());d.querySelectorAll('br').forEach(x=>x.replaceWith('\n'));d.querySelectorAll('p,div,tr,li,h1,h2,h3,h4,blockquote').forEach(x=>x.append('\n'));return d.body.textContent.replace(/[ \t\u00a0]+/g,' ').replace(/ *\n */g,'\n').replace(/\n{3,}/g,'\n\n').trim()};
+function parts(m){
+  const r={text:'',html:'',files:[]},walk=p=>{
+    if(!p)return;const t=(p.mimeType||'').toLowerCase(),h=n=>p.headers?.find(x=>x.name.toLowerCase()==n)?.value||'',cid=h('content-id').replace(/^<|>$/g,'');
+    if(p.parts)return p.parts.forEach(walk);
+    if(p.filename||p.body?.attachmentId)return r.files.push({id:p.body?.attachmentId,data:p.body?.data,name:word_(p.filename)||(t.startsWith('image/')?'imagen.'+t.slice(6):t=='message/rfc822'?'mensaje.eml':'adjunto'),type:t,size:p.body?.size||0,cid,inl:!!cid&&!/^attachment/i.test(h('content-disposition'))});
+    if(!p.body?.data)return;const s=decode(b64in(p.body.data));
+    if(t=='text/html')r.html+=s;else if(t=='text/plain')r.text+=(r.text?'\n':'')+s;
+  };walk(m.payload);
+  // Las imágenes que el texto no nombra se enseñan como adjuntos normales
+  r.files.forEach(f=>{if(f.inl&&!r.html.includes('cid:'+f.cid))f.inl=false});return r;
+}
+async function attBytes(m,a){return b64in(a.data||(await gm(`messages/${m.id}/attachments/${a.id}`)).data)}
+const attFile=async(m,a)=>{const t=mimeOf({name:a.name,mimeType:a.type})||a.type;return new File([await attBytes(m,a)],a.name,{type:/octet-stream/.test(a.type)?t:a.type,lastModified:+m.internalDate||Date.now()})};
+const mday=(ms,long)=>{const d=new Date(+ms),n=new Date();return long?d.toLocaleString('es',{day:'numeric',month:'long',year:'numeric',hour:'2-digit',minute:'2-digit'}):d.toDateString()==n.toDateString()?d.toLocaleTimeString('es',{hour:'2-digit',minute:'2-digit'}):d.toLocaleDateString('es',d.getFullYear()==n.getFullYear()?{day:'numeric',month:'short'}:{day:'2-digit',month:'2-digit',year:'2-digit'})};
+
+/* --- Agenda: gente a la que se ha escrito. Sale de «Enviados», así que es la misma en todos los dispositivos --- */
+let agenda_=null,agendaRun=null;
+function agenda(){
+  if(!agenda_)try{const a=JSON.parse(localStorage.agenda||'null');agenda_=a?.who==cfg.email?a:null}catch(e){}
+  return agenda_||(agenda_={who:cfg.email,l:{},no:[],at:0});
+}
+const agendaSave=()=>{try{localStorage.agenda=JSON.stringify(agenda())}catch(e){}};
+function meet(l,when,sent){
+  const a=agenda();for(const p of l){const k=p.e.toLowerCase();if(!MAILRE.test(k)||mine_(k)||a.no.includes(k)||!sent&&/no-?reply|no-?responder|notification|mailer-daemon/i.test(k))continue;
+    const x=a.l[k]||(a.l[k]={e:p.e,n:'',s:0,t:0});if(p.n)x.n=p.n;if(+when>x.t){x.t=+when;if(sent)x.s++}}
+}
+function agendaFill(){
+  return agendaRun||(agendaRun=(async()=>{
+    const a=agenda();if(Date.now()-a.at<36e5)return;
+    const l=(await gm('messages?labelIds=SENT&maxResults=100&fields=messages(id)')).messages||[];let i=0;
+    await Promise.all(Array.from({length:4},async()=>{while(i<l.length){const m=await gm(`messages/${l[i++].id}?format=metadata&metadataHeaders=To&metadataHeaders=Cc&fields=internalDate,payload/headers`);if(a==agenda_)meet([...people(headOf(m,'to')),...people(headOf(m,'cc'))],m.internalDate,true)}}));
+    if(a==agenda_){a.at=Date.now();agendaSave()}
+  })().catch(()=>{}).finally(()=>{agendaRun=null}));
+}
+function suggest(t,skip){
+  const w=fold(t).split(/\s+/).filter(Boolean);
+  return Object.values(agenda().l).filter(p=>!skip.has(p.e.toLowerCase())&&w.every(x=>fold(p.n+' '+p.e).includes(x))).sort((a,b)=>(b.s>0)-(a.s>0)||b.s-a.s||b.t-a.t).slice(0,6);
+}
+
+/* --- Entrar y lista de correos --- */
+function needMail(){
+  const n=begin('mail',mail);crumbs('Correo');shown=[];lastPaint=null;$('cols').hidden=true;$('list').replaceChildren();counts();
+  blank('mail','Para leer y enviar el correo de la comunidad desde aquí, Google tiene que darte permiso una sola vez. Entra con '+(cfg.email||'la cuenta de la comunidad')+' y marca todas las casillas.',el('button',{className:'pri',textContent:'Dar permiso',onclick:guard(()=>login(false,true))}));
+  return n;
+}
+async function mail(){
+  online();if(!mailOn)return needMail();
+  const n=begin('mail',mail);crumbs('Correo');loading();shown=[];lastPaint=null;msel.clear();counts();
+  const q=el('input',{type:'search',value:mq,placeholder:'Buscar en el correo',ariaLabel:'Buscar en el correo',enterKeyHint:'search'});
+  q.onkeydown=e=>{e.stopPropagation();if(e.key=='Enter'&&!e.isComposing){mq=q.value.trim();if(!PC)q.blur();guard(mail)()}};q.onsearch=()=>{if(!q.value&&mq){mq='';guard(mail)()}};
+  const tabs=el('div',{className:'mtabs'},...MBOX.map(([k,t,i])=>el('button',{type:'button',className:k==mbox&&!mq?'on':'',onclick:()=>{mbox=k;mq='';guard(mail)()}},ic(i),el('span',{textContent:t}))));
+  $('extra').replaceChildren(el('div',{className:'mtop'},mbtn('edit',W?'Seguir escribiendo':'Redactar',()=>W?write():compose(),'pri'),q,ib('refresh','Actualizar',mail)),tabs);
+  tabs.querySelector('.on')?.scrollIntoView({inline:'center',block:'nearest'});
+  if(!mailChecked){const p=await gm('profile');if(n!=seq)return;if(!mine_(p.emailAddress)){dropToken();mailOn=false;throw Error('has entrado en Google con otra cuenta ('+p.emailAddress+'). Pulsa Conectar y elige '+cfg.email)}mailChecked=true}
+  const r=await mpage('');if(n!=seq)return;
+  $('list').replaceChildren();if(r.l.length)say('');else blank('mail',mq?'Ningún correo coincide.':'No hay nada en '+MBOX.find(b=>b[0]==mbox)[1]+'.');
+  mlines(r,n);mailCount();agendaFill();
+}
+async function mpage(page){
+  const p=new URLSearchParams({maxResults:25});if(page)p.set('pageToken',page);
+  if(mbox=='DRAFT'&&!mq){
+    const d=await gm('drafts?'+p),l=d.drafts||[];
+    return{next:d.nextPageToken,l:await pool_(l,async x=>({id:x.message.threadId,draft:x.id,m:[await gm(`messages/${x.message.id}?${MMETA}&fields=${MF}`)]}))};
+  }
+  if(mq)p.set('q',mq);else if(mbox!='ALL')p.set('labelIds',mbox);
+  if(!mq&&/SPAM|TRASH/.test(mbox))p.set('includeSpamTrash',true);
+  const p2=new URLSearchParams(p);p2.set('q',(mq+' has:attachment').trim());
+  const[d,c]=await Promise.all([gm('threads?'+p),page?null:gm('threads?'+p2).catch(()=>null)]),clip_=new Set((c?.threads||[]).map(t=>t.id));
+  return{next:d.nextPageToken,l:await pool_(d.threads||[],async t=>{
+    const old=mcache.get(t.id);if(old&&old.h==t.historyId)return old;
+    const x=await gm(`threads/${t.id}?${MMETA}&fields=id,historyId,messages(${MF})`),y={id:t.id,h:t.historyId,m:x.messages||[],clip:clip_.has(t.id)};
+    mcache.set(t.id,y);if(mcache.size>300)mcache.delete(mcache.keys().next().value);return y;
+  })};
+}
+const MMETA='format=metadata&metadataHeaders=From&metadataHeaders=To&metadataHeaders=Cc&metadataHeaders=Subject',MF='id,threadId,labelIds,snippet,internalDate,payload/headers';
+// Varias peticiones a la vez, sin pasarse del ritmo que admite Gmail, y en el mismo orden
+async function pool_(l,fn){const out=[];let i=0;await Promise.all(Array.from({length:6},async()=>{while(i<l.length){const k=i++;out[k]=await fn(l[k])}}));return out}
+const has_=(t,k)=>t.m.some(m=>m.labelIds?.includes(k));
+function mlines(r,n){
+  const box=document.createDocumentFragment();
+  for(const t of r.l){
+    const m=t.m,last=m[m.length-1];if(!last)continue;
+    const out=mbox=='SENT'||mbox=='DRAFT',from=m.filter(x=>!x.labelIds?.includes('DRAFT')).flatMap(x=>people(headOf(x,'from')));if(!out)meet(from,last.internalDate);
+    const who=out?'Para: '+(people(headOf(last,'to')).map(nameOf).join(', ')||'(sin destinatario)'):[...new Set(from.map(p=>mine_(p.e)?'yo':nameOf(p)))].slice(-3).join(', ')||'Borrador';
+    const un=has_(t,'UNREAD'),box_=el('input',{type:'checkbox',ariaLabel:'Marcar este correo'}),star_=ib('star',has_(t,'STARRED')?'Quitar de destacados':'Destacar',async()=>{const on=!has_(t,'STARRED');await gm(`messages/${last.id}/modify`,on?{addLabelIds:['STARRED']}:{removeLabelIds:['STARRED']});if(!on)for(const x of m)if(x!=last&&x.labelIds?.includes('STARRED'))await gm(`messages/${x.id}/modify`,{removeLabelIds:['STARRED']});for(const x of m)x.labelIds=(x.labelIds||[]).filter(k=>k!='STARRED');if(on)last.labelIds.push('STARRED');star_.classList.toggle('on',on)});
+    star_.classList.add('mstar');star_.classList.toggle('on',has_(t,'STARRED'));
+    const li=el('li',{className:'ml'+(un?' new':'')},box_,el('button',{type:'button',className:'mo',onclick:guard(()=>t.draft?openDraft(t.draft):readMail(t.id))},
+      el('span',{className:'mw'},el('b',{textContent:who}),m.length>1?el('small',{textContent:m.length}):null,t.clip?ic('clip'):null,el('time',{textContent:mday(last.internalDate)})),
+      el('span',{className:'ms',textContent:headOf(m[0],'subject')||'(sin asunto)'}),el('span',{className:'mp',textContent:plainOf(last.snippet||'')})),t.draft?null:star_);
+    box_.onchange=()=>{box_.checked?msel.set(t.draft||t.id,t):msel.delete(t.draft||t.id);li.classList.toggle('on',box_.checked);mbar()};t.un=()=>{box_.checked=false;li.classList.remove('on')};
+    box.append(li);
+  }
+  $('list').append(box);
+  if(r.next){const li=el('li',{className:'head'},el('button',{textContent:'Ver más correos',onclick:guard(async e=>{const b=e.currentTarget;b.disabled=true;try{const x=await mpage(r.next);if(n!=seq)return;li.remove();mlines(x,n)}finally{b.disabled=false}})}));$('list').append(li)}
+}
+function mbar(){
+  const b=$('selbar'),l=[...msel.values()];b.hidden=!l.length;$('bar').hidden=!!l.length;if(!l.length)return b.replaceChildren();
+  const add=(icon,text,fn)=>el('button',{title:text,onclick:guard(fn)},ic(icon),text),ids=l.map(t=>t.id),un=l.some(t=>has_(t,'UNREAD'));
+  b.replaceChildren(ib('close','Quitar selección',()=>{l.forEach(t=>t.un());msel.clear();mbar()}),el('strong',{textContent:count(l.length,'marcado','marcados')}),
+    ...(l[0].draft?[add('trash','Papelera',()=>mtrash(l.map(t=>t.m[0].id),'messages'))]:[...mplace(ids),add(un?'check':'mail',un?'Marcar leído':'Marcar no leído',()=>un?mmod(ids,[],['UNREAD'],'leído','leídos'):mmod(ids,['UNREAD'],[],'sin leer','sin leer'))].map(x=>x.k?add(x.i,x.k,x.f):x)));
+}
+// Acciones según la carpeta en la que se está
+const mplace=ids=>mbox=='TRASH'&&!mq?[{i:'undo',k:'Recuperar',f:()=>mmany(ids,'Recuperando',id=>gm(`threads/${id}/untrash`,{}),'recuperado','recuperados')}]:mbox=='SPAM'&&!mq?[{i:'inbox',k:'No es spam',f:()=>mmod(ids,['INBOX'],['SPAM'],'en Recibidos','en Recibidos')},{i:'trash',k:'Papelera',f:()=>mtrash(ids)}]:
+  [...(mbox=='INBOX'||mq?[{i:'box',k:'Archivar',f:()=>mmod(ids,[],['INBOX'],'archivado','archivados')}]:mbox=='ALL'?[{i:'inbox',k:'A Recibidos',f:()=>mmod(ids,['INBOX'],[],'en Recibidos','en Recibidos')}]:[]),{i:'trash',k:'Papelera',f:()=>mtrash(ids)}];
+const mback=()=>mode=='read'&&pos>0?step(-1):mail();
+async function mmany(ids,title,fn,one,many,undo){
+  const r=await run(title,ids.map(id=>({id,name:'correo'})),x=>fn(x.id),3);await mback();
+  report(r,count(r.ok.length,'correo '+one,'correos '+many),undo&&(async()=>{for(const[x]of r.ok)await undo(x.id);if(mode=='mail')await mail();toast('Deshecho')}));
+}
+const mmod=(ids,add,del,one,many)=>{const f=(a,d)=>id=>gm(`threads/${id}/modify`,{addLabelIds:a,removeLabelIds:d});return mmany(ids,'Cambiando',f(add,del),one,many,f(del,add))};
+const mtrash=(ids,kind='threads')=>mmany(ids,'Enviando a la papelera',id=>gm(`${kind}/${id}/trash`,{}),'en la papelera','en la papelera',id=>gm(`${kind}/${id}/untrash`,{}));
+
+/* --- Leer una conversación --- */
+async function readMail(id){
+  online();const n=begin('read',()=>readMail(id));crumbs('Correo');loading();shown=[];lastPaint=null;counts();
+  const t=await gm(`threads/${id}?format=full`);if(n!=seq)return;const l=(t.messages||[]).filter(m=>!m.labelIds?.includes('DRAFT')&&(mbox=='TRASH'||!m.labelIds?.includes('TRASH')));
+  if(!l.length){say('Este correo ya no está.');$('list').replaceChildren();return}
+  const last=l[l.length-1],subject=headOf(l[0],'subject')||'(sin asunto)',un=l.filter(m=>m.labelIds?.includes('UNREAD')),two=others(last).length>1;
+  l.forEach(m=>{const s=mine_(people(headOf(m,'from'))[0]?.e||'');meet(s?[...people(headOf(m,'to')),...people(headOf(m,'cc'))]:people(headOf(m,'from')),m.internalDate,false)});agendaSave();
+  const acts=()=>[mbtn('reply','Responder',()=>answer(last,false),'pri'),...(two?[mbtn('users','Responder a todos',()=>answer(last,true))]:[]),mbtn('share','Reenviar',()=>forward(last))];
+  const rest=el('button',{type:'button',className:'mb',onclick:()=>popup([...(two?[{i:'users',t:'Responder a todos',f:()=>answer(last,true)}]:[]),{i:'share',t:'Reenviar',f:()=>forward(last)},{i:'mail',t:'Marcar no leído',f:()=>mmod([id],['UNREAD'],[],'sin leer','sin leer')},mbox!='SPAM'&&{i:'shield',t:'Es spam',f:()=>mmod([id],['SPAM'],['INBOX'],'en Spam','en Spam')}],rest)},ic('menu'),el('span',{textContent:'Más'}));
+  const top=el('div',{className:'mact'},acts()[0],...mplace([id]).map(x=>mbtn(x.i,x.k,x.f)),rest);
+  $('list').replaceChildren();say('');
+  $('extra').replaceChildren(el('div',{className:'mread'},el('h2',{textContent:subject}),top,...l.map(m=>mcard(m,m==last||un.includes(m))),el('div',{className:'mact end'},...acts())));$('scroll').scrollTop=0;
+  if(un.length)gm(`threads/${id}/modify`,{removeLabelIds:['UNREAD']}).then(mailCount).catch(()=>{});
+}
+function mcard(m,open){
+  const f=people(headOf(m,'from'))[0]||{n:'',e:'(desconocido)'},to=people(headOf(m,'to')),cc=people(headOf(m,'cc')),body=el('div',{className:'mbody'}),snip=el('small',{className:'mp',textContent:plainOf(m.snippet||'')});
+  const head_=el('button',{type:'button',className:'mh'},el('i',{textContent:(nameOf(f)[0]||'?').toUpperCase()}),el('span',{},el('b',{textContent:mine_(f.e)?'Yo':nameOf(f)}),el('small',{textContent:f.e}),snip),el('time',{textContent:mday(m.internalDate)}));
+  const c=el('section',{className:'mcard'},head_,body);let done=false;
+  const show_=on=>{c.classList.toggle('open',on);snip.hidden=on;body.hidden=!on;head_.setAttribute('aria-expanded',on);if(on&&!done){done=true;mbody(m,body,to,cc)}};
+  head_.onclick=()=>show_(body.hidden);show_(!!open);return c;
+}
+function mbody(m,box,to,cc){
+  const p=parts(m),list=l=>l.map(x=>x.n?x.n+' <'+x.e+'>':x.e).join(', '),atts=p.files.filter(a=>!a.inl);
+  box.append(el('p',{className:'mto'},'Para: '+(list(to)||'—'),...(cc.length?[el('br'),'Copia: '+list(cc)]:[]),el('br'),mday(m.internalDate,true)));
+  if(p.html)box.append(...mhtml(m,p));else box.append(mtext(p.text||'(sin texto)'));
+  if(!atts.length)return;
+  const about=headOf(m,'subject')+' '+atts.map(a=>a.name).join(' ');
+  box.append(el('div',{className:'matt'},el('strong',{textContent:count(atts.length,'adjunto','adjuntos')}),...atts.map(a=>{const f={id:m.id+a.name,name:a.name,mimeType:a.type,size:a.size};
+    const b=el('button',{type:'button',title:a.name,onclick:()=>popup([{i:'open',t:'Ver',f:async()=>{const x=await mload(m,[a]);f.blob=x[0];f.mimeType=x[0].type;await view(f)}},{i:'folder',t:'Guardar en Drive…',f:async()=>mailKeep(await mload(m,[a]),about)},{i:'offline',t:'Descargar',f:async()=>saveBlob((await mload(m,[a]))[0],a.name)}],b)},ic(LOOK[look(f)]?.[0]||'text'),el('span',{},el('b',{textContent:a.name}),el('small',{textContent:size(a.size)})));return b}),
+    atts.length>1?mbtn('folder','Guardar todos en Drive…',async()=>mailKeep(await mload(m,atts),about)):null));
+}
+async function mload(m,l){const r=await run('Descargando',l,a=>attFile(m,a),2);if(r.bad.length)throw r.bad[0][1];if(r.ok.length<l.length)throw Error('descarga cancelada');return l.map(a=>r.ok.find(x=>x[0]==a)[1])}
+// Texto sencillo: con los colores de la app y los enlaces activos
+function mtext(t){
+  const d=el('div',{className:'mtxt'});let i=0;
+  for(const x of t.matchAll(/https?:\/\/[^\s<>"]+[^\s<>".,;:)\]!?]/g)){d.append(t.slice(i,x.index),el('a',{href:x[0],target:'_blank',rel:'noopener noreferrer',textContent:x[0]}));i=x.index+x[0].length}
+  d.append(t.slice(i));return d;
+}
+/* Correos con formato: van en un marco aislado, sin programas y sin cargar nada de internet, para que el remitente no sepa que se han abierto */
+function mhtml(m,p){
+  const d=new DOMParser().parseFromString(p.html,'text/html');
+  d.querySelectorAll('script,iframe,frame,object,embed,base,meta,link,input,button,select,textarea,audio,video,title').forEach(x=>x.remove());
+  d.querySelectorAll('form').forEach(x=>x.replaceWith(...x.childNodes));
+  d.querySelectorAll('*').forEach(x=>{for(const a of[...x.attributes])if(/^on/i.test(a.name))x.removeAttribute(a.name)});
+  d.querySelectorAll('a,area').forEach(a=>{const h=(a.getAttribute('href')||'').trim();if(/^(https?|mailto|tel):/i.test(h)){a.target='_blank';a.rel='noopener noreferrer';a.title=h}else a.removeAttribute('href')});
+  const far=/(src|background)\s*=\s*["']?\s*(https?:)?\/\/|url\(\s*["']?\s*(https?:)?\/\//i.test(d.documentElement.innerHTML),pics=[...d.querySelectorAll('img')].filter(i=>/^cid:/i.test(i.getAttribute('src')||''));
+  const cids=pics.map(i=>[i,i.getAttribute('src').slice(4)]);cids.forEach(([i],k)=>{i.removeAttribute('src');i.dataset.c=k});
+  const dark=document.documentElement.dataset.theme!='light',f=el('iframe',{className:'mframe'+(dark?' dark':''),title:'Contenido del correo'});f.setAttribute('sandbox','allow-same-origin allow-popups allow-popups-to-escape-sandbox');f.referrerPolicy='no-referrer';
+  const draw=()=>{f.srcdoc=`<!DOCTYPE html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline';img-src data:${mimg.has(m.id)?' https: http:':''}"><meta name="referrer" content="no-referrer"><style>html{background:#fff;color:#111;overflow-x:auto;overflow-y:hidden}body{margin:0;padding:10px;font:15px/1.5 "Segoe UI",system-ui,sans-serif;overflow-wrap:anywhere}img{max-width:100%;height:auto}pre{white-space:pre-wrap}@media(max-width:600px){table{width:auto!important;max-width:100%!important}td,th{width:auto!important;min-width:0!important}}</style>${[...d.querySelectorAll('style')].map(s=>s.outerHTML).join('')}<style>html,body{height:auto!important;min-height:0!important}.__d img{filter:invert(1) hue-rotate(180deg)}</style></head>${d.body.outerHTML}</html>`};
+  f.onload=()=>{
+    const w=f.contentDocument;if(!w?.body)return;
+    const tone=()=>w.documentElement.classList.toggle('__d',f.classList.contains('dark'));tone();f.tone=tone;
+    // Los correos anchos se encogen hasta caber en la pantalla
+    const fit=()=>{if(!f.isConnected)return;w.body.style.zoom=1;const k=f.clientWidth/w.documentElement.scrollWidth;if(k<.99)w.body.style.zoom=Math.max(.45,k);f.style.height='0';f.style.height=w.documentElement.scrollHeight+2+'px'};
+    fit();w.querySelectorAll('img').forEach(i=>{i.addEventListener('load',fit);i.addEventListener('error',fit)});f.fit=fit;let wd=f.clientWidth;new ResizeObserver(()=>{if(f.clientWidth!=wd){wd=f.clientWidth;fit()}}).observe(f);
+    cids.forEach(async([,c],k)=>{const a=p.files.find(x=>x.cid==c),i=w.querySelector(`img[data-c="${k}"]`);if(a&&i&&/^image\/(?!svg)/.test(a.type))try{const b=await attBytes(m,a);i.src=await dataUrl(new Blob([b],{type:a.type}))}catch(e){}});
+    w.addEventListener('click',e=>{
+      const a=e.target.closest?.('a[href]');if(!a)return;const h=a.getAttribute('href');
+      if(/^mailto:/i.test(h)){e.preventDefault();return compose({to:people(decodeURIComponent(h.slice(7).split('?')[0]))})}
+      // Aviso si el texto del enlace dice una web y lleva a otra
+      const say_=a.textContent.trim().match(/^(?:https?:\/\/)?((?:[\w-]+\.)+[a-z]{2,})(?:[\/?#]\S*)?$/i)?.[1];let host='';try{host=new URL(h).hostname}catch(x){}
+      const base_=s=>s.toLowerCase().split('.').slice(-2).join('.');
+      if(say_&&host&&base_(say_)!=base_(host)){e.preventDefault();ask('Este enlace lleva a otro sitio','Pone «'+say_+'», pero abre «'+host+'». Puede ser un engaño.',[['Abrir de todas formas',true]]).then(v=>{if(v)window.open(h,'_blank','noopener,noreferrer')})}
+    });
+  };draw();
+  const bar=el('div',{className:'mopt'});
+  if(far&&!mimg.has(m.id)){const b=mbtn('image','Mostrar imágenes',()=>{mimg.add(m.id);b.remove();draw()});b.title='Están en internet: al cargarlas, el remitente puede saber que has abierto el correo';bar.append(b)}
+  if(dark){const b=mbtn('paint','Ver con fondo claro',()=>{const on=f.classList.toggle('dark');f.tone?.();b.lastChild.textContent=on?'Ver con fondo claro':'Ver con fondo oscuro'});bar.append(b)}
+  return[bar,f];
+}
+const dataUrl=b=>new Promise((ok,ko)=>{const r=new FileReader;r.onload=()=>ok(r.result);r.onerror=()=>ko(r.error);r.readAsDataURL(b)});
+/* Adjuntos a una carpeta de Drive: se propone la que mejor encaja con el asunto */
+async function mailKeep(files,about){
+  const dirs=await dirsNow();if(!dirs)return;const p=placer(dirs,chatPlace(dirs,about,[]),'Carpeta propuesta');
+  const save=btn('Guardar aquí',async()=>{
+    const at=p.to,to=at[at.length-1].id,names=new Set((await query(`'${to}' in parents and trashed=false`)).map(f=>fold(f.name)));
+    const r=await run('Guardando en Drive',files,f=>{const x=f.name.replace(/[\\/]/g,'-').match(/^(.*?)(\.\w{1,8})?$/s),n=freeName(names,x[1],x[2]||'');return sendFile(new File([f],n,{type:f.type,lastModified:Date.now()}),to,null,()=>{})});tree=null;
+    report(r,count(r.ok.length,'archivo guardado','archivos guardados')+' en '+at.map(x=>x.name).join(' › '),async()=>{for(const[,f]of r.ok)await patch(f.id,{},{trashed:true});tree=null;toast('Están en la papelera de Drive')});
+  });save.className='pri';
+  dialog('Guardar en Drive',[para(files.map(f=>f.name).join(', ')),...p.items,save],'Cancelar');
+}
+
+/* --- Escribir --- */
+const others=m=>{const f=people(headOf(m,'reply-to')),from=people(headOf(m,'from')),l=mine_(from[0]?.e||'')?[]:f.length?f:from,seen_=new Set();return[...l,...people(headOf(m,'to')),...people(headOf(m,'cc'))].filter(p=>{const k=p.e.toLowerCase();if(mine_(k)||seen_.has(k))return false;seen_.add(k);return true})};
+const quoteOf=m=>{const p=parts(m);return(p.text||plainOf(p.html)).replace(/\r/g,'').trim()};
+const fresh=x=>({to:[],cc:[],bcc:[],subject:'',body:'',files:[],quote:'',keep:true,thread:'',refs:'',reply:'',draft:'',dirty:false,...x});
+async function compose(x={}){
+  online();if(!mailOn){mgoal=()=>compose(x);return needMail()}
+  if(W?.dirty){const a=await ask('Tienes un correo a medias','«'+(W.subject||cut_(W.body,40)||'Sin asunto')+'»',[['Seguir con ese','old'],['Guardarlo en Borradores y empezar otro','save'],['Descartarlo y empezar otro','new']]);if(!a)return;if(a=='old')return write();if(a=='save')await draftSave(true)}
+  W=fresh(x);if(x.files?.length||x.quote)W.dirty=true;return write();
+}
+function answer(m,all){
+  const from=people(headOf(m,'from'))[0]||{e:''},l=others(m),own=mine_(from.e),first=own?people(headOf(m,'to')).filter(p=>!mine_(p.e)):l.slice(0,Math.max(1,people(headOf(m,'reply-to')).length)),s=headOf(m,'subject'),id=headOf(m,'message-id');
+  const k=new Set(first.map(p=>p.e.toLowerCase()));
+  return compose({to:first,cc:all?l.filter(p=>!k.has(p.e.toLowerCase())):[],subject:/^(re|rv):/i.test(s)?s:'Re: '+s,thread:m.threadId,reply:id,refs:(headOf(m,'references')+' '+id).trim(),quote:`El ${mday(m.internalDate,true)}, ${nameOf(from)} <${from.e}> escribió:\n`+quoteOf(m).replace(/^/gm,'> ')});
+}
+async function forward(m){
+  const p=parts(m),s=headOf(m,'subject'),files=p.files.length?await mload(m,p.files):[];
+  return compose({subject:/^(fwd?|rv):/i.test(s)?s:'Fwd: '+s,files,quote:['---------- Mensaje reenviado ----------','De: '+headOf(m,'from'),'Fecha: '+mday(m.internalDate,true),'Asunto: '+s,'Para: '+headOf(m,'to'),'',quoteOf(m)].join('\n')});
+}
+async function openDraft(id){
+  const d=await gm(`drafts/${id}?format=full`),m=d.message,p=parts(m),files=p.files.length?await mload(m,p.files):[];
+  await compose({to:people(headOf(m,'to')),cc:people(headOf(m,'cc')),bcc:people(headOf(m,'bcc')),subject:headOf(m,'subject'),body:(p.text||plainOf(p.html)).replace(/\r/g,''),files,draft:id,thread:m.threadId,reply:headOf(m,'in-reply-to'),refs:headOf(m,'references')});
+}
+/* Enviar por correo archivos de Drive; los documentos de Google van en PDF */
+async function mailFiles(l){
+  const r=await run('Preparando los adjuntos',l,async f=>{const x=await download(f);return new File([x.blob],x.name,{type:x.mimeType})},2);if(r.bad.length)throw r.bad[0][1];if(r.stopped)return;
+  const files=r.ok.map(x=>x[1]);if(W?.dirty&&await ask('Tienes un correo a medias','¿Dónde pongo '+count(files.length,'el archivo','los archivos').replace(/^1 /,'')+'?',[['En ese correo',true],['En uno nuevo',false]])){fits([...W.files,...files]);W.files.push(...files);return write()}
+  fits(files);return compose({files,subject:files.length==1?files[0].name.replace(/\.\w+$/,''):''});
+}
+const MAXM=25e6,fits=l=>{const n=l.reduce((s,f)=>s+f.size,0);if(n>MAXM*.73)throw Error('los adjuntos ocupan '+size(n)+' y Gmail no admite más de unos 18 MB por correo')};
+function recips(label,l,hint){
+  const box=el('div',{className:'mrec'}),inp=el('input',{type:'text',inputMode:'email',autocomplete:'off',spellcheck:false,ariaLabel:label,placeholder:hint||''}),chips=el('span',{className:'mchips'}),sug=el('div',{className:'msug',hidden:true});inp.setAttribute('autocapitalize','none');
+  const draw=()=>{chips.replaceChildren(...l.map((p,i)=>el('span',{className:'mchip'+(MAILRE.test(p.e)?'':' bad'),title:p.e},el('span',{textContent:p.n||p.e}),ib('close','Quitar '+(p.n||p.e),()=>{l.splice(i,1);touch();draw()}))))};
+  const touch=()=>{if(W)W.dirty=true};
+  const add=p=>{if(!l.some(x=>x.e.toLowerCase()==p.e.toLowerCase())){l.push({n:p.n,e:p.e});touch()}inp.value='';draw();hints()};
+  // «luis arroba gmail punto com», por si se dicta
+  const clean_=t=>t.replace(/\s+arroba\s+/gi,'@').replace(/@(.*)$/,(m,d)=>'@'+d.replace(/\s+punto\s+/gi,'.').replace(/\s/g,'')).trim();
+  const commit=()=>{const t=clean_(inp.value).replace(/[,;]+$/,'');if(!t)return true;const f=people(t.replace(/;/g,','));if(f.length&&f.every(p=>MAILRE.test(p.e))){f.forEach(add);return true}return false};
+  const hints=()=>{
+    const s=document.activeElement==inp||inp.dataset.say?suggest(clean_(inp.value),new Set(l.map(p=>p.e.toLowerCase()))):[];sug.hidden=!s.length;
+    sug.replaceChildren(...s.map(p=>el('div',{},el('button',{type:'button',className:'mpick',onpointerdown:e=>e.preventDefault(),onclick:()=>{add(p);inp.focus()}},el('b',{textContent:p.n||p.e}),p.n?el('small',{textContent:p.e}):null),
+      el('button',{type:'button',className:'ib',title:'Olvidar a '+(p.n||p.e),ariaLabel:'Olvidar a '+(p.n||p.e),onpointerdown:e=>e.preventDefault(),onclick:()=>{const a=agenda(),k=p.e.toLowerCase();delete a.l[k];a.no.push(k);agendaSave();hints()}},ic('close')))));
+  };
+  inp.oninput=()=>{if(/[,;]$/.test(inp.value))commit();hints()};inp.onfocus=hints;inp.onblur=()=>{setTimeout(()=>{if(document.activeElement!=inp){commit();delete inp.dataset.say;sug.hidden=true}},150)};
+  inp.onkeydown=e=>{if(e.isComposing)return;if(e.key=='Enter'){e.preventDefault();if(!commit()){const b=sug.querySelector('.mpick');b&&inp.value.trim()?b.click():toast('Esa dirección no está completa')}}else if(e.key=='Backspace'&&!inp.value&&l.length){l.pop();touch();draw()}};
+  const mic=micBtn('Decir el nombre',(t,end)=>{inp.value=t.replace(/[.]$/,'');inp.dataset.say=1;hints();if(end&&!commit()&&!suggest(clean_(inp.value),new Set()).length)toast('No tengo guardado a «'+inp.value+'». Escribe su dirección.')});
+  box.append(el('label',{},el('span',{textContent:label})),el('div',{className:'mline'},chips,inp),mic||'',sug);draw();return{box,commit,inp,hints};
+}
+/* Dictado: mientras está encendido va escribiendo lo que oye; se apaga al volver a pulsar */
+let dict_=null;
+function micBtn(text,put){
+  if(!(window.SpeechRecognition||window.webkitSpeechRecognition))return null;
+  const b=el('button',{type:'button',className:'ib mmic',title:text,ariaLabel:text,ariaPressed:'false',onclick:guard(()=>dictate(b,put))},ic('mic'));return b;
+}
+const SPOKEN=[[/\s*,?\s*punto y aparte[.,]?\s*/gi,'.\n'],[/\s*,?\s*(?:nueva línea|salto de línea)[.,]?\s*/gi,'\n'],[/\s*,?\s*punto y seguido[.,]?\s*/gi,'. '],[/\s*,?\s*punto y coma[.,]?\s*/gi,'; '],[/\s+dos puntos[.,]?(?=\s|$)/gi,':'],[/\s+coma[.,]?(?=\s|$)/gi,','],[/\s+punto final[.,]?$/gi,'.']];
+const written=t=>{for(const[a,b]of SPOKEN)t=t.replace(a,b);return t.replace(/([.\n]\s*)(\p{Ll})/gu,(m,a,b)=>a+b.toUpperCase())};
+async function dictate(b,put){
+  const was=dict_;was?.stop();if(was?.b==b)return;hush();
+  const R=window.SpeechRecognition||window.webkitSpeechRecognition,d=dict_={b,off:false,stop(){if(d.off)return;d.off=true;try{d.r?.stop()}catch(e){}setTimeout(()=>d.s?.getTracks().forEach(t=>t.stop()),400);b.classList.remove('on');b.setAttribute('aria-pressed','false');if(dict_==d)dict_=null}};
+  b.classList.add('on');b.setAttribute('aria-pressed','true');
+  if(!DROID){
+    try{d.s=await navigator.mediaDevices.getUserMedia({audio:cfg.mic?{deviceId:{exact:cfg.mic}}:true}).catch(e=>{if(!cfg.mic||e.name=='NotAllowedError')throw e;return navigator.mediaDevices.getUserMedia({audio:true})})}
+    catch(e){d.stop();throw Error(e.name=='NotAllowedError'?'falta el permiso del micrófono. Dáselo en el icono que hay junto a la dirección':'no se puede abrir el micrófono')}
+    if(d.off)return d.s.getTracks().forEach(t=>t.stop());
+  }
+  let quiet=0;
+  const go_=()=>{
+    const x=d.r=new R;let last='',err='';x.lang='es-ES';x.interimResults=true;x.continuous=!DROID;
+    x.onresult=e=>{last=[...e.results].map(y=>y[0].transcript.trim()).filter(Boolean).join(' ');quiet=0;put(last,false)};x.onerror=e=>{err=e.error};
+    x.onend=()=>{
+      if(last)put(last,true);else quiet++;if(d.off)return;
+      if((!err||err=='no-speech'||err=='aborted')&&quiet<4)return setTimeout(()=>{if(!d.off)go_()},250);
+      d.stop();if(err&&err!='no-speech'&&err!='aborted')toast({'not-allowed':'Falta el permiso del micrófono.',network:'No hay conexión con el servicio de voz.','audio-capture':'No se puede abrir el micrófono.'}[err]||'No se ha podido escuchar ('+err+').');
+    };
+    try{d.s?x.start(d.s.getAudioTracks()[0]):x.start()}catch(e){try{x.start()}catch(e2){d.stop();toast('No se ha podido escuchar.')}}
+  };go_();
+}
+// Mete lo dictado donde estaba el cursor, con sus espacios y mayúsculas
+function dictTo(area,changed){
+  let a=null,z='';
+  return(t,end)=>{
+    if(a==null){const s=area.selectionStart??area.value.length;a=area.value.slice(0,s);z=area.value.slice(area.selectionEnd??s)}
+    let x=written(t.trim());if(!a||/[.!?\n]\s*$/.test(a))x=x.replace(/^\p{Ll}/u,c=>c.toUpperCase());if(a&&!/\s$/.test(a)&&!/^[.,;:\n]/.test(x))x=' '+x;if(z&&!/^\s/.test(z)&&!/\s$/.test(x))x+=' ';
+    area.value=a+x+z;area.setSelectionRange((a+x).length,(a+x).length);area.dispatchEvent(new Event('input'));if(end)a=null;
+  };
+}
+function write(){
+  if(!W)return mail();const w=W,n=begin('write',()=>W?write():mail());crumbs(w.thread&&w.reply?'Responder':'Correo nuevo');shown=[];lastPaint=null;$('cols').hidden=true;$('list').replaceChildren();say('');counts();agendaFill();
+  const to=recips('Para',w.to,'Nombre o dirección'),cc=recips('Copia',w.cc),bcc=recips('Oculta',w.bcc),more_=el('button',{type:'button',className:'mcc',textContent:'Copia / Oculta',title:'Añadir copia o copia oculta',onclick:()=>{cc.box.hidden=bcc.box.hidden=false;more_.hidden=true}});
+  cc.box.hidden=!w.cc.length;bcc.box.hidden=!w.bcc.length;more_.hidden=!cc.box.hidden&&!bcc.box.hidden;
+  const sub=el('input',{value:w.subject,ariaLabel:'Asunto',oninput:()=>{w.subject=sub.value;w.dirty=true}}),smic=micBtn('Dictar el asunto',dictTo(sub));
+  const grow=()=>{const y=$('scroll').scrollTop;area.style.height='auto';area.style.height=Math.max(PC?260:190,area.scrollHeight+4)+'px';$('scroll').scrollTop=y};
+  const area=el('textarea',{value:w.body,ariaLabel:'Mensaje',placeholder:'Escribe aquí, o pulsa Dictar y habla',spellcheck:true,oninput:()=>{w.body=area.value;w.dirty=true;grow()}});area.lang='es';
+  const mic=micBtn('Dictar el mensaje',dictTo(area));if(mic){mic.classList.replace('ib','mb');mic.append(el('span',{textContent:'Dictar'}));new MutationObserver(()=>{mic.lastChild.textContent=mic.classList.contains('on')?'Parar':'Dictar'}).observe(mic,{attributes:true,attributeFilter:['class']})}
+  const files=el('div',{className:'matt'}),drawF=()=>{files.hidden=!w.files.length;files.replaceChildren(...w.files.map((f,i)=>el('button',{type:'button',title:'Quitar '+f.name,onclick:()=>{w.files.splice(i,1);w.dirty=true;drawF()}},ic('clip'),el('span',{},el('b',{textContent:f.name}),el('small',{textContent:size(f.size)})),ic('close'))))};drawF();
+  const pickF=el('input',{type:'file',multiple:true,hidden:true,onchange:guard(()=>{const l=[...pickF.files];pickF.value='';fits([...w.files,...l]);w.files.push(...l);w.dirty=true;drawF()})});
+  const ready=()=>{dict_?.stop();for(const r of[to,cc,bcc])if(!r.commit()){r.inp.focus();throw Error('la dirección «'+r.inp.value.trim()+'» no está completa')}};
+  const send=mbtn('send','Enviar',async()=>{
+    ready();const all=[...w.to,...w.cc,...w.bcc];if(!all.length){to.inp.focus();throw Error('falta a quién se envía')}const bad=all.find(p=>!MAILRE.test(p.e));if(bad)throw Error('la dirección «'+bad.e+'» no es correcta');fits(w.files);
+    if((!w.subject.trim()||!w.body.trim()&&!w.files.length)&&!await ask('¿Enviar así?',!w.subject.trim()?'El correo no lleva asunto.':'El correo no lleva texto.',[['Enviar así',true]]))return;
+    if(busy)throw Error('espera a que termine la tarea en curso ('+busy+')');
+    form.inert=true;busy='Enviando el correo';$('job').hidden=false;progress('Enviando el correo…',0);
+    try{
+      if(w.draft){await post(w,'drafts/'+w.draft,'PUT');await gm('drafts/send',{id:w.draft})}else await post(w,'messages/send','POST');
+    }finally{busy='';$('job').hidden=true;form.inert=false}
+    meet(all,Date.now(),true);agendaSave();if(W==w)W=null;if(n==seq)await(pos>0?step(-1):mail());toast('Correo enviado a '+all.map(nameOf).slice(0,3).join(', ')+(all.length>3?' y '+(all.length-3)+' más':''));
+  },'pri');
+  const form=el('div',{className:'mform'},to.box,more_,cc.box,bcc.box,el('div',{className:'mrec'},el('label',{},el('span',{textContent:'Asunto'})),el('div',{className:'mline'},sub),smic),
+    el('div',{className:'mtools'},send,mic,mbtn('clip','Adjuntar',()=>pickF.click())),area,files,pickF,
+    w.quote?el('details',{},el('summary',{textContent:'Mensaje anterior'}),el('label',{className:'c'},el('input',{type:'checkbox',checked:w.keep,onchange:e=>{w.keep=e.target.checked}}),' Incluirlo al final'),el('pre',{textContent:w.quote})):null,
+    el('div',{className:'mtools'},mbtn('check','Guardar borrador',async()=>{ready();await draftSave()}),mbtn('trash','Descartar',async()=>{if(w.dirty&&!await ask('¿Descartar este correo?',w.draft?'Se pierden los cambios. El borrador guardado sigue en Borradores.':'Se pierde lo que has escrito.',[['Descartar',true]]))return;dict_?.stop();W=null;await(pos>0?step(-1):mail())})));
+  $('extra').replaceChildren(form);$('scroll').scrollTop=0;grow();
+  if(PC)(w.to.length?area:to.inp).focus();area.setSelectionRange(w.reply?0:area.value.length,w.reply?0:area.value.length);
+}
+async function draftSave(quiet){
+  const w=W;if(!w)return;fits(w.files);const r=await post(w,w.draft?'drafts/'+w.draft:'drafts',w.draft?'PUT':'POST');w.draft=r.id;w.dirty=false;if(!quiet)toast('Guardado en Borradores');
+}
+
+/* --- Formato de envío --- */
+const b64out=u=>{let s='';for(let i=0;i<u.length;i+=32768)s+=String.fromCharCode.apply(null,u.subarray(i,i+32768));return btoa(s)};
+const u8=s=>new TextEncoder().encode(s),fold76=s=>s.replace(/.{76}/g,'$&\r\n');
+// Sin saltos de línea: nadie puede colar cabeceras de más
+const flat_=s=>String(s).replace(/[\r\n\0]+/g,' ').trim();
+const enc_=s=>{s=flat_(s);if(/^[\x20-\x7e]*$/.test(s))return s;const out=[];let c='';for(const ch of s){if(u8(c+ch).length>42){out.push(c);c=''}c+=ch}out.push(c);return out.map(x=>'=?UTF-8?B?'+b64out(u8(x))+'?=').join('\r\n ')};
+const addr_=l=>l.map(p=>{const e=flat_(p.e).replace(/[<>\s]/g,''),n=flat_(p.n||'');return n?(/^[\x20-\x7e]*$/.test(n)?'"'+n.replace(/["\\]/g,'\\$&')+'"':enc_(n))+' <'+e+'>':e}).join(',\r\n ');
+async function mime(w){
+  const mark_='=_tx_'+crypto.randomUUID().replace(/-/g,''),text=w.body.replace(/\s+$/,'')+(w.quote&&w.keep?'\n\n'+w.quote:''),h=[];
+  if(w.to.length)h.push('To: '+addr_(w.to));if(w.cc.length)h.push('Cc: '+addr_(w.cc));if(w.bcc.length)h.push('Bcc: '+addr_(w.bcc));
+  h.push('Subject: '+enc_(w.subject),'MIME-Version: 1.0');if(w.reply)h.push('In-Reply-To: '+flat_(w.reply),'References: '+flat_(w.refs||w.reply).split(/\s+/).join('\r\n '));
+  const body='Content-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n'+fold76(b64out(u8(text.replace(/\r?\n/g,'\r\n'))))+'\r\n';
+  if(!w.files.length)return h.join('\r\n')+'\r\n'+body;
+  const out=[h.join('\r\n')+`\r\nContent-Type: multipart/mixed; boundary="${mark_}"\r\n\r\n--${mark_}\r\n`+body];
+  for(const f of w.files){const t=/^[\w.+-]+\/[\w.+-]+$/.test(f.type)?f.type:'application/octet-stream',n=flat_(f.name),pc_=encodeURIComponent(n).replace(/['()*]/g,c=>'%'+c.charCodeAt(0).toString(16).toUpperCase());
+    out.push(`--${mark_}\r\nContent-Type: ${t}\r\nContent-Transfer-Encoding: base64\r\nContent-Disposition: attachment; filename="${n.normalize('NFD').replace(/[^\x20-\x7e]|["\\]/g,'')||'adjunto'}"; filename*=UTF-8''${pc_}\r\n\r\n`+fold76(b64out(new Uint8Array(await f.arrayBuffer())))+'\r\n')}
+  return out.join('')+`--${mark_}--\r\n`;
+}
+async function post(w,path,method){
+  const raw=await mime(w),th=w.thread&&(w.reply||w.draft)?{threadId:w.thread}:{},d=path.startsWith('drafts');
+  if(raw.length<3e6){const m={raw:btoa(raw).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,''),...th};return gm(path,d?{message:m}:m,method)}
+  const b='tx'+crypto.randomUUID().replace(/-/g,''),body=new Blob([`--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(d?{message:th}:th)}\r\n--${b}\r\nContent-Type: message/rfc822\r\n\r\n`,raw,`\r\n--${b}--`]);
+  return gmTry(()=>api(GM.replace('/gmail/','/upload/gmail/')+path+'?uploadType=multipart',{method,headers:{'Content-Type':'multipart/related; boundary='+b},body}));
+}
+
 /* ---------- Descargas del PC (solo con el lanzador de Windows) ---------- */
 async function pc(path){
   let r;try{r=await fetch('/pc/'+path,{method:'POST',headers:{'X-AppDrive':'1'}})}catch(e){throw Error('el programa de Teixugueiras_Drive en este PC está cerrado. Cierra la ventana y ábrela otra vez desde su icono')}
@@ -2288,14 +2671,15 @@ $('view').onclick=()=>toggle('grid')();$('sortb').onclick=e=>popup(sortMenu(),e.
 /* Barra de abajo del móvil */
 const openMenu=()=>{$('side').hidden=false;drawer(true)};
 {const b=(id,i,t,f)=>{const x=el('button',{id,onclick:f},ic(i),el('span',{textContent:t}));$('dock').append(x);return x};
-  b('d_menu','menu','Menú',()=>{closePop();openMenu()}).className='main_';b('d_home','home','Inicio',guard(()=>{online();return go([root])}));b('d_voz','mic','Voz',guard(voice));b('d_new','plus','Nuevo',e=>popup(newMenu(),e.currentTarget))}
+  b('d_menu','menu','Menú',()=>{closePop();openMenu()}).className='main_';b('d_home','home','Inicio',guard(()=>{online();return go([root])}));b('d_mail','mail','Correo',guard(mail)).append(el('b',{className:'mnum',hidden:true}));b('d_voz','mic','Voz',guard(voice));b('d_new','plus','Nuevo',e=>popup(newMenu(),e.currentTarget))}
 $('ham').onclick=()=>{if(wide())toggle('noside',false)();else openMenu()};$('shade').onclick=()=>drawer(false);
 $('exit').append(ic('power'),el('span',{textContent:'Salir'}));$('exit').onclick=guard(quit);
 $('mic').append(ic('mic'));$('mic').onclick=guard(voice);
-{const b=el('button',{id:'vgo',className:'go',title:'Busca hablando: di lo que necesitas y pulsa Buscar',onclick:guard(()=>{drawer(false);voice()})},el('b',{className:'dot'},ic('mic')),el('span',{},el('strong',{textContent:'Búsqueda por voz'}),el('small',{textContent:'Dilo y lo encuentra'})),el('em',{textContent:'★ TOP'}));b.setAttribute('role','menuitem');$('menubar').prepend(b)}
+{const b=el('button',{id:'vgo',className:'go',title:'Busca hablando: di lo que necesitas y pulsa Buscar',onclick:guard(()=>{drawer(false);voice()})},el('b',{className:'dot'},ic('mic')),el('span',{},el('strong',{textContent:'Búsqueda por voz'}),el('small',{textContent:'Dilo y lo encuentra'})),el('em',{textContent:'★ TOP'}));b.setAttribute('role','menuitem');$('menubar').prepend(b);
+  const m=el('button',{id:'mailb',className:'go',title:'Leer y enviar el correo de la comunidad',onclick:guard(()=>{drawer(false);return mail()})},ic('mail'),el('span',{textContent:'Correo'}),el('b',{className:'mnum',hidden:true}));m.setAttribute('role','menuitem');b.after(m)}
 let timer;$('q').oninput=()=>{clearTimeout(timer);timer=setTimeout(guard(()=>search()),300)};
 $('q').onkeydown=e=>{if(e.key!='Enter'||e.isComposing)return;clearTimeout(timer);if(!PC)$('q').blur();guard(()=>search())()};
-addEventListener('focus',()=>freshDirs(6e4).catch(()=>{}));
+addEventListener('focus',()=>{freshDirs(6e4).catch(()=>{});mailCount()});
 $('type').onchange=repaint;$('year').onchange=repaint;
 // En el PC no hay cámara a mano: se eligen archivos, y pueden ser varios
 $('cam').multiple=$('vid').multiple=PC;
@@ -2303,7 +2687,7 @@ $('cam').onchange=$('vid').onchange=guard(async e=>{const l=[...e.target.files];
 for(const id of['file','dir'])$(id).onchange=guard(async e=>{const l=fromInput(e);e.target.value='';await upload(l)});
 $('jobx').onclick=()=>{stop=true;$('jobt').textContent='Cancelando al acabar el archivo actual…'};
 $('toastx').onclick=()=>{$('toast').hidden=true};
-addEventListener('beforeunload',e=>{if(busy||V?.dirty)e.preventDefault()});
+addEventListener('beforeunload',e=>{if(busy||V?.dirty||W?.dirty)e.preventDefault()});
 addEventListener('pointerdown',e=>{if(!$('pop').hidden&&!$('pop').contains(e.target)&&!popFrom?.contains?.(e.target))closePop()});
 addEventListener('resize',()=>{closePop();theme();if(V?.img)place()});
 const hasFiles=e=>e.dataTransfer?.types.includes('Files')&&!inner(e);
@@ -2354,7 +2738,7 @@ const install_=el('button',{className:'inst',hidden:true,textContent:'Instalar e
 addEventListener('beforeinstallprompt',e=>{if(PC)return;e.preventDefault();install_.hidden=false;install_.onclick=guard(async()=>{install_.hidden=true;await e.prompt()})});
 addEventListener('appinstalled',()=>{install_.hidden=true;toast('Instalada. Ábrela desde su icono.')});
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
-try{const t=JSON.parse(sessionStorage.tk||'null');if(t&&t.client==cfg.client&&t.expires>Date.now()){token=t.token;expires=t.expires;$('login').hidden=true}}catch(e){}
+try{const t=JSON.parse(sessionStorage.tk||'null');if(t&&t.client==cfg.client&&t.expires>Date.now()){token=t.token;expires=t.expires;mailOn=!!t.mail;$('login').hidden=true}}catch(e){}
 if(!navigator.onLine)guard(saved)();
 else if(valid())guard(start)();
 else blank('folder',cfg.email?'Conecta tu cuenta para ver tus archivos.':'Pulsa Conectar y entra con la cuenta de Google de la comunidad.',el('button',{className:'pri',textContent:'Conectar',onclick:guard(()=>login())}),install_);

@@ -152,8 +152,8 @@ function toast(text,undo){
 async function undoLast(){const u=lastUndo;if(!u)throw Error('no hay nada que deshacer');if(busy)throw Error('espera a que termine la tarea en curso');lastUndo=null;$('toast').hidden=true;await u()}
 
 /* ---------- Sesión y llamadas a Google ---------- */
-const DRIVE_='https://www.googleapis.com/auth/drive',MAIL_='https://www.googleapis.com/auth/gmail.modify',GM='https://gmail.googleapis.com/gmail/v1/users/me/';
-let mailOn=false,mailChecked=false;
+const DRIVE_='https://www.googleapis.com/auth/drive',MAIL_='https://www.googleapis.com/auth/gmail.modify',FULL_='https://mail.google.com/',GM='https://gmail.googleapis.com/gmail/v1/users/me/';
+let mailOn=false,wipeOn=false,mailChecked=false;
 const valid=()=>!!token&&Date.now()<expires;
 function dropToken(){token='';sessionStorage.removeItem('tk');$('login').hidden=false}
 function session(){
@@ -167,22 +167,23 @@ function session(){
   return waiting.p;
 }
 function reset(){mailReset();tally=new Map();tallyOf=null;idx=null;clearTimeout(idxSave);found.clear();veil=new Set();veilAt=0;veilJob=null;outside=[];asides=[];wide_=wideNext=false;base=null;links=[];dirs_=[];stack=[];tree=null;root=null;me=null;hist=[];pos=-1;clip=null;lastUndo=null;track();clearSel();side()}
-// El permiso del correo se pide aparte, la primera vez que se entra en él: sin él, los archivos funcionan igual
-function login(other,post_){
+// El permiso del correo se pide aparte, la primera vez que se entra en él: sin él, los archivos funcionan igual.
+// El de borrar para siempre (wipe_), solo al vaciar la papelera del correo: Gmail no lo incluye en el normal
+function login(other,post_,wipe_){
   if(!cfg.client)return settings();
   if(!window.google?.accounts){loadGoogle();throw Error('todavía no hay conexión con Google; prueba otra vez en unos segundos')}
   if(other&&busy)throw Error('espera a que termine la tarea en curso');
-  google.accounts.oauth2.initTokenClient({client_id:cfg.client,scope:DRIVE_+(post_||cfg.mail?' '+MAIL_:''),prompt:other?'select_account':'',login_hint:other?undefined:cfg.email,
+  google.accounts.oauth2.initTokenClient({client_id:cfg.client,scope:DRIVE_+(post_||cfg.mail?' '+MAIL_:'')+(wipe_?' '+FULL_:''),prompt:other?'select_account':'',login_hint:other?undefined:cfg.email,
     error_callback:e=>toast(e.type=='popup_failed_to_open'?'El navegador ha bloqueado la ventana de Google. Permite las ventanas emergentes para esta página.':'No se ha completado el acceso a Google.'),
     callback:guard(async r=>{
       if(!r.access_token)throw Error(r.error||'acceso no concedido');
-      token=r.access_token;expires=Date.now()+(+r.expires_in-60)*1000;mailOn=(r.scope||'').includes(MAIL_);mailChecked=false;if(mailOn&&!cfg.mail){cfg.mail=true;saveCfg()}
-      sessionStorage.tk=JSON.stringify({token,expires,client:cfg.client,mail:mailOn});
+      token=r.access_token;expires=Date.now()+(+r.expires_in-60)*1000;wipeOn=(r.scope||'').split(' ').includes(FULL_);mailOn=wipeOn||(r.scope||'').includes(MAIL_);mailChecked=false;if(mailOn&&!cfg.mail){cfg.mail=true;saveCfg()}
+      sessionStorage.tk=JSON.stringify({token,expires,client:cfg.client,mail:mailOn,wipe:wipeOn});
       $('auth').hidden=true;$('login').hidden=true;
       if(waiting){waiting.ok();waiting=null}
       if(other)reset();
       if(!root)await start();
-      if(post_){if(!mailOn)throw Error('Google no ha dado el permiso del correo. Vuelve a probar y marca todas las casillas');const g=mgoal||mail;mgoal=null;return g()}
+      if(post_){if(!mailOn)throw Error('Google no ha dado el permiso del correo. Vuelve a probar y marca todas las casillas');if(wipe_&&!wipeOn){mgoal=null;throw Error('Google no ha dado el permiso para vaciar la papelera. No se ha borrado nada')}const g=mgoal||mail;mgoal=null;return g()}
     })}).requestAccessToken();
 }
 async function start(){
@@ -2308,13 +2309,13 @@ async function mail(){
   const n=begin('mail',mail);crumbs('Correo');loading();shown=[];lastPaint=null;msel.clear();counts();
   const q=el('input',{type:'search',value:mq,placeholder:'Buscar en el correo',ariaLabel:'Buscar en el correo',enterKeyHint:'search'});
   q.onkeydown=e=>{e.stopPropagation();if(e.key=='Enter'&&!e.isComposing){mq=q.value.trim();if(!PC)q.blur();guard(mail)()}};q.onsearch=()=>{if(!q.value&&mq){mq='';guard(mail)()}};
-  const tabs=el('div',{className:'mtabs'},...MBOX.map(([k,t,i])=>el('button',{type:'button',className:k==mbox&&!mq?'on':'',onclick:()=>{mbox=k;mq='';guard(mail)()}},ic(i),el('span',{textContent:t}))));
-  $('extra').replaceChildren(el('div',{className:'mtop'},mbtn('edit',W?'Seguir escribiendo':'Redactar',()=>W?write():compose(),'pri'),q,ib('refresh','Actualizar',mail)),tabs);
+  let wipe_=null;const tabs=el('div',{className:'mtabs'},...MBOX.map(([k,t,i])=>el('button',{type:'button',className:k==mbox&&!mq?'on':'',onclick:()=>{mbox=k;mq='';guard(mail)()}},ic(i),el('span',{textContent:t}))));
+  $('extra').replaceChildren(el('div',{className:'mtop'},mbtn('edit',W?'Seguir escribiendo':'Redactar',()=>W?write():compose(),'pri'),q,ib('refresh','Actualizar',mail)),tabs,mbox=='TRASH'&&!mq?el('div',{className:'mbin'},el('span',{textContent:'Gmail borra solo, para siempre, lo que lleva 30 días aquí.'}),wipe_=mbtn('trash','Vaciar papelera',mwipe)):'');if(wipe_)wipe_.hidden=true;
   tabs.querySelector('.on')?.scrollIntoView({inline:'center',block:'nearest'});
   if(!mailChecked){const p=await gm('profile');if(n!=seq)return;if(!mine_(p.emailAddress)){dropToken();mailOn=false;throw Error('has entrado en Google con otra cuenta ('+p.emailAddress+'). Pulsa Conectar y elige '+cfg.email)}mailChecked=true}
   const r=await mpage('');if(n!=seq)return;
   $('list').replaceChildren();if(r.l.length)say('');else blank('mail',mq?'Ningún correo coincide.':'No hay nada en '+MBOX.find(b=>b[0]==mbox)[1]+'.');
-  mlines(r,n);mailCount();agendaFill();
+  if(wipe_)wipe_.hidden=!r.l.length;mlines(r,n);mailCount();agendaFill();
 }
 async function mpage(page){
   const p=new URLSearchParams({maxResults:25});if(page)p.set('pageToken',page);
@@ -2370,6 +2371,19 @@ async function mmany(ids,title,fn,one,many,undo){
 }
 const mmod=(ids,add,del,one,many)=>{const f=(a,d)=>id=>gm(`threads/${id}/modify`,{addLabelIds:a,removeLabelIds:d});return mmany(ids,'Cambiando',f(add,del),one,many,f(del,add))};
 const mtrash=(ids,kind='threads')=>mmany(ids,'Enviando a la papelera',id=>gm(`${kind}/${id}/trash`,{}),'en la papelera','en la papelera',id=>gm(`${kind}/${id}/untrash`,{}));
+
+// Vaciar la papelera: lo único que borra correos para siempre. Siempre pregunta, y solo borra lo que había al preguntar
+async function mwipe(){
+  online();
+  if(!wipeOn){if(await ask('Vaciar la papelera','Gmail pide otro permiso para borrar correos para siempre. Entra con '+cfg.email+' y acéptalo. Antes de borrar nada, te volveré a preguntar.',[['Dar permiso',true]])){mgoal=mwipe;login(false,true,true)}return}
+  const ids=[];let page='';
+  do{const r=await gm('messages?labelIds=TRASH&includeSpamTrash=true&maxResults=500&fields=nextPageToken,messages(id)'+(page?'&pageToken='+encodeURIComponent(page):''));ids.push(...(r.messages||[]).map(m=>m.id));page=r.nextPageToken}while(page);
+  if(!ids.length){toast('La papelera ya está vacía');return mail()}
+  if(!await ask('¿Borrar para siempre '+count(ids.length,'correo','correos')+'?','No se podrán recuperar. El buzón es de todos: desaparecen también para los demás.',[['Vaciar papelera',true]]))return;
+  const l=[];for(let i=0;i<ids.length;i+=500)l.push({name:'correos',ids:ids.slice(i,i+500)});
+  const r=await run('Vaciando la papelera',l,x=>gm('messages/batchDelete',{ids:x.ids}));mcache.clear();await mail();
+  const n=r.ok.reduce((s,[x])=>s+x.ids.length,0);report(r,count(n,'correo borrado','correos borrados')+' para siempre');
+}
 
 /* --- Leer una conversación --- */
 async function readMail(id){
@@ -2749,7 +2763,7 @@ addEventListener('appinstalled',()=>{install_.hidden=true;toast('Instalada. Ábr
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 /* En el PC, si el programa no está en marcha, el navegador enseña la última copia guardada, que puede ser antigua */
 if(PC)fetch('/pc/vivo',{method:'POST',headers:{'X-AppDrive':'1'}}).catch(()=>dialog('Puede que esta copia sea antigua',[para('La has abierto desde el navegador, y así sale la última copia guardada en este ordenador. Pueden faltar mejoras.'),para('Ciérrala y ábrela con el icono Teixugueiras_Drive del escritorio.')],'Seguir con esta copia'));
-try{const t=JSON.parse(sessionStorage.tk||'null');if(t&&t.client==cfg.client&&t.expires>Date.now()){token=t.token;expires=t.expires;mailOn=!!t.mail;$('login').hidden=true}}catch(e){}
+try{const t=JSON.parse(sessionStorage.tk||'null');if(t&&t.client==cfg.client&&t.expires>Date.now()){token=t.token;expires=t.expires;mailOn=!!t.mail;wipeOn=!!t.wipe;$('login').hidden=true}}catch(e){}
 if(!navigator.onLine)guard(saved)();
 else if(valid())guard(start)();
 else blank('folder',cfg.email?'Conecta tu cuenta para ver tus archivos.':'Pulsa Conectar y entra con la cuenta de Google de la comunidad.',el('button',{className:'pri',textContent:'Conectar',onclick:guard(()=>login())}),install_);

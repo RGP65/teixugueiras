@@ -2860,10 +2860,10 @@ async function dictate(b,put){
   }
   let quiet=0;
   const go_=()=>{
-    const x=d.r=new R;let last='',err='';x.lang='es-ES';x.interimResults=true;x.continuous=!DROID;
-    x.onresult=e=>{last=[...e.results].map(y=>y[0].transcript.trim()).filter(Boolean).join(' ');quiet=0;put(last,false)};x.onerror=e=>{err=e.error};
+    const x=d.r=new R;let last='',err='',bits=[];x.lang='es-ES';x.interimResults=true;x.continuous=!DROID;
+    x.onresult=e=>{bits=[...e.results].map(y=>({t:y[0].transcript.trim(),f:!!y.isFinal})).filter(y=>y.t);last=bits.map(y=>y.t).join(' ');quiet=0;put(last,false,bits)};x.onerror=e=>{err=e.error};
     x.onend=()=>{
-      if(last)put(last,true);else quiet++;if(d.off)return;
+      if(last)put(last,true,bits);else quiet++;if(d.off)return;
       if((!err||err=='no-speech'||err=='aborted')&&quiet<4)return setTimeout(()=>{if(!d.off)go_()},250);
       d.stop();if(err&&err!='no-speech'&&err!='aborted')toast({'not-allowed':'Falta el permiso del micrófono.',network:'No hay conexión con el servicio de voz.','audio-capture':'No se puede abrir el micrófono.'}[err]||'No se ha podido escuchar ('+err+').');
     };
@@ -2871,32 +2871,43 @@ async function dictate(b,put){
   };go_();
 }
 /* Lo dictado en el asunto y en el texto: números (15 o quince) y letras sueltas (i o y, b o v) que se pueden escribir de dos formas */
-const ACC={dieciseis:'dieciséis',veintidos:'veintidós',veintitres:'veintitrés',veintiseis:'veintiséis'},inProse=n=>{const w=n in NUMW?NUMW[n]:n<100?NUMW[n-n%10]+' y '+NUMW[n%10]:'';return ACC[w]||w};
+const ACC={dieciseis:'dieciséis',veintidos:'veintidós',veintitres:'veintitrés',veintiseis:'veintiséis'},un_=w=>w.replace(/veintiuno$/,'veintiún').replace(/uno$/,'un'),inProse=n=>{
+  if(n>999999)return'';if(n>999){const k=Math.floor(n/1000),r=n%1000;return(k>1?un_(inProse(k))+' ':'')+'mil'+(r?' '+inProse(r):'')}
+  if(n>100&&n%100)return(n<200?'ciento':NUMW[n-n%100])+' '+inProse(n%100);const w=n in NUMW?NUMW[n]:NUMW[n-n%10]+' y '+NUMW[n%10];return ACC[w]||w};
+// «uno» e «y» casi siempre son palabras normales; detrás de estas, no
+const PLACE=/(?<!\p{L})(?:portal|bloque|letra|piso|puerta|escalera|local|planta|plaza|garaje|trastero|zona|grupo|apartado|punto|art[ií]culo|n[uú]mero|opci[oó]n|tipo|factura|presupuesto)\s+$/iu;
 const plain=s=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
 const PNUM='(?:(?:treinta|cuarenta|cincuenta|sesenta|setenta|ochenta|noventa) y (?:uno|dos|tres|cuatro|cinco|seis|siete|ocho|nueve)|'+Object.keys(NUMS).flatMap(w=>ACC[w]?[ACC[w],w]:[w]).join('|')+')(?!\\p{L})';
-const PNUMS=new RegExp('(?<!\\p{L})'+PNUM+'(?: '+PNUM+')*','giu'),PDIG=/(?<![\d\p{L}]|\d[.,:\/-])\d{1,4}(?![\d\p{L}%ºª]|[.,:\/-]\d)/gu,PLET=/(?<![\p{L}\d])(?:[ibv](?![\p{L}\d'’])|[iy](?=\p{L}{0,3}\d)|y(?=\s*[.,;:!?)]))/giu;
+const PNUMS=new RegExp('(?<!\\p{L})'+PNUM+'(?: '+PNUM+')*','giu'),PDIG=/(?<![\d\p{L}]|\d[.,:\/-]|\d{3} )(?:\d{1,3}(?:\.\d{3})+|\d{1,6})(?![\d\p{L}%ºª]|[.,:\/-]\d| \d{3})/gu,PLET=/(?<![\p{L}\d])(?:[ibv](?![\p{L}\d'’])|[iy](?=\p{L}{0,3}\d)|y(?=\s*[.,;:!?)]))/giu;
 const sayPlain=t=>t.replace(/(?<!\p{L})[iy] griega(?!\p{L})/giu,'y').replace(/(?<!\p{L})[iy] latina(?!\p{L})/giu,'i')
   .replace(new RegExp('(?<![\\p{L}\\d])('+PNUM+'(?: '+PNUM+')*|\\d+) (?:en|con) (letras?|n[uú]meros?|cifras?)(?!\\p{L})','giu'),(m,a,b)=>{const d=/\d/.test(a);return/^l/i.test(b)?d?inProse(+a)||a:a:d?a:sayNum(plain(a),'n')[0]});
-function sayDoubts(x,end){
-  const r=[],up=(w,s)=>!s||/[.!?\n]\s*$/.test(x.slice(0,s))?w.replace(/^\p{Ll}/u,c=>c.toUpperCase()):w,add=(m,o,i)=>r.push({s:m.index,len:m[0].length,o,i});
-  for(const m of x.matchAll(PDIG)){const w=m[0][0]!='0'||m[0]=='0'?inProse(+m[0]):'';if(w)add(m,[m[0],up(w,m.index)],0)}
-  for(const m of x.matchAll(PNUMS)){const w=plain(m[0]);if(w=='uno')continue;const d=sayNum(w,'n')[0];add(m,[d,m[0]],1)}
+function sayDoubts(x,end,cap=true){
+  const r=[],up=(w,s)=>(x.slice(0,s).trim()?/[.!?\n]\s*$/.test(x.slice(0,s)):cap)?w.replace(/^\p{Ll}/u,c=>c.toUpperCase()):w,add=(m,o,i)=>r.push({s:m.index,len:m[0].length,o,i});
+  for(const m of x.matchAll(PDIG)){if(/^(?:19|20)\d\d$/.test(m[0])&&/(?:de|del|año) $/i.test(x.slice(0,m.index)))continue;const w=m[0][0]!='0'||m[0]=='0'?inProse(+m[0].replace(/\./g,'')):'';if(w)add(m,[m[0],up(w,m.index)],0)}
+  for(const m of x.matchAll(PNUMS)){const w=plain(m[0]);const aft=x.slice(m.index+m[0].length);if(w=='uno'&&/^\s+\p{L}/u.test(aft)&&!PLACE.test(x.slice(0,m.index)))continue;const d=sayNum(w,'n')[0];add(m,[d,m[0]],1)}
   const let_=m=>{const c=m[0][0],C=c!=c.toLowerCase(),v=/[bv]/i.test(c)?['b','v']:['i','y'],l=C?v.map(y=>y.toUpperCase()):v;r.push({s:m.index,len:1,o:l,i:l.indexOf(c)})};
-  for(const m of x.matchAll(PLET))let_(m);
+  for(const m of x.matchAll(PLET))let_(m);for(const m of x.matchAll(/(?<![\p{L}\d])y(?=\s+\p{L})/giu))if(PLACE.test(x.slice(0,m.index)))let_(m);
   const z=end&&x.match(/(?<![\p{L}\d])y\s*$/iu);if(z)let_(z);
   return r.sort((a,b)=>a.s-b.s);
 }
+/* Órdenes al dictar el asunto o el texto. Para no confundirlas con lo que se quiere escribir, «empieza de nuevo» tiene que decirse sola, tras una pausa; «borra el último» vale también al final de la frase */
+const DICHELP='Haz una pausa y di «borra el último» (lo último que has dicho), «borra la última palabra» o «empieza de nuevo». Si algo se puede escribir de dos formas (15 o quince, i o y), podrás elegir.';
+const OOPS='(?:(?:no|vale|bueno|perd[oó]n|espera|ay|a ver)[,.]? )*',DEL0=new RegExp('^'+OOPS+'(?:(?:empieza|empezar|empezamos|comienza|comenzar|vuelve a empezar|volver a empezar) (?:de nuevo|otra vez|desde el principio|de cero)|vuelve a empezar|volver a empezar|b[oó]rra(?:r|lo)? todo|b[oó]rralo)[.,;!]*$','iu'),
+  DEL1=/(?<!\p{L})(?:borrar?|quitar?|eliminar?) (?:(?:el|la|lo) )?(?:([uú]ltima palabra)|[uú]ltim[oa](?: frase| que he dicho)?|anterior|eso)[.,;!]*$/iu;
 // Mete lo dictado donde estaba el cursor, con sus espacios y mayúsculas. En «host» salen las dudas, para elegir
+// «said»: las frases dichas de un tirón ({s,len}), para poder borrar la última; se mueven con el texto
 function dictTo(area,host){
-  let a=null,z='',lx='',lt='',val=area.value,own=false,live=[],done=[],cur=[],sig='';const sel=new Map(),hid=new Set();
+  let a=null,z='',ahead='',lt='',lp=null,val=area.value,own=false,live=[],done=[],cur=[],sig='',said=[],wiped=false,dead=false;const sel=new Map(),hid=new Set();
   const write_=(v,c)=>{area.value=v;if(c!=null)area.setSelectionRange(c,c);moved();own=true;area.dispatchEvent(new Event('input'));own=false};
   // Al cambiar el texto, las dudas de antes se mueven con él; si se ha tocado la propia palabra, desaparecen
-  const moved=()=>{const b=val,n=area.value;if(b==n)return;let p=0,s=0;const m=Math.min(b.length,n.length);while(p<m&&b[p]==n[p])p++;while(s<m-p&&b[b.length-1-s]==n[n.length-1-s])s++;
-    done=done.filter(d=>d.s+d.len<=p||d.s>=b.length-s).map(d=>d.s+d.len<=p?d:{...d,s:d.s+n.length-b.length}).filter(d=>n.substr(d.s,d.len)==d.o[d.i]);val=n};
+  const moved=typed=>{const b=val,n=area.value;if(b==n)return;let p=0,s=0;const m=Math.min(b.length,n.length);while(p<m&&b[p]==n[p])p++;while(s<m-p&&b[b.length-1-s]==n[n.length-1-s])s++;
+    done=done.filter(d=>d.s+d.len<=p||d.s>=b.length-s).map(d=>d.s+d.len<=p?d:{...d,s:d.s+n.length-b.length}).filter(d=>n.substr(d.s,d.len)==d.o[d.i]);
+    if(typed)said=said.map(d=>d.s+d.len<=p?d:d.s>=b.length-s?{...d,s:d.s+n.length-b.length}:d.s<=p&&d.s+d.len>=b.length-s?{...d,len:d.len+n.length-b.length}:null).filter(d=>d&&d.len>0);val=n};
   const choose=(d,i)=>{
-    if(live.includes(d)){sel.set(d.k,i);return put(lt,false)}
+    if(live.includes(d)){sel.set(d.k,i);return put(lt,false,lp)}
     const v=area.value,w=d.o[i],e=d.s+d.len,df=w.length-d.len;
-    if(a!=null){if(e<=a.length)a=a.slice(0,d.s)+w+a.slice(e);else{const q=d.s-(a+lx).length;if(q>=0)z=z.slice(0,q)+w+z.slice(q+d.len)}}
+    if(a!=null){if(e<=a.length)a=a.slice(0,d.s)+w+a.slice(e);else{const q=d.s-ahead.length;if(q>=0)z=z.slice(0,q)+w+z.slice(q+d.len)}}
+    said=said.map(x=>x.s>d.s?{...x,s:x.s+df}:x.s+x.len>=e?{...x,len:x.len+df}:x);
     done=done.map(x=>x==d?{...d,i,len:w.length}:x.s>d.s?{...x,s:x.s+df}:x);val=v.slice(0,d.s)+w+v.slice(e);write_(val,val.length-(v.length-Math.max(area.selectionEnd,e)));draw();
   };
   const draw=()=>{
@@ -2905,15 +2916,37 @@ function dictTo(area,host){
     host.replaceChildren(...(l.length?[el('div',{className:'mdub mprose',role:'group',ariaLabel:'Dudas de lo dictado'},el('div',{className:'mhead'},el('small',{textContent:'Esto se puede escribir de dos formas. Elige la correcta:'}),el('button',{type:'button',className:'mok',textContent:'Está bien',onclick:()=>{live.forEach(d=>hid.add(d.k));live=[];done=[];draw()}})),
       ...l.map((d,n)=>{const[b,c]=ctx(d);return el('div',{},b?el('span',{textContent:b.trimEnd()}):null,sayOpts(d.o,d.i,i=>choose(cur[n],i)),c?el('span',{textContent:c.trimStart()}):null)}))]:[]));
   };
-  area.addEventListener('input',()=>{if(!own){moved();draw()}});
-  const put=(t,end)=>{
-    lt=t;if(a==null){const s=area.selectionStart??area.value.length;a=area.value.slice(0,s);z=area.value.slice(area.selectionEnd??s);sel.clear();hid.clear()}
-    let x=written(sayPlain(t.trim()));if(!a||/[.!?\n]\s*$/.test(a))x=x.replace(/^\p{Ll}/u,c=>c.toUpperCase());if(a&&!/\s$/.test(a)&&!/^[.,;:\n]/.test(x))x=' '+x;if(z&&!/^\s/.test(z)&&!/\s$/.test(x))x+=' ';
-    const seen={};let out='',at=0;live=[];
-    for(const d of sayDoubts(x,end)){
-      const o=d.o.join('|');d.k=o+'#'+(seen[o]=(seen[o]||0)+1);const i=sel.get(d.k);out+=x.slice(at,d.s);at=d.s+d.len;if(i!=null)d.i=i;const w=d.o[d.i];if(!hid.has(d.k))live.push({...d,s:a.length+out.length,len:w.length});out+=w;
-    }
-    lx=out+x.slice(at);write_(a+lx+z,(a+lx).length);if(end){done.push(...live);live=[];a=null}draw();
+  area.addEventListener('input',()=>{if(!own){moved(true);draw()}});
+  const wipe=old=>{
+    if(wiped||!old.trim())return;wiped=true;
+    toast('Empezamos de nuevo',()=>{dead=a!=null;dict_?.stop();done=live=said=[];write_(old,old.length);draw()});
+  };
+  const put=(t,end,parts)=>{
+    if(dead){if(end){dead=false;a=null}return}
+    lt=t;lp=parts;if(a==null){const s=area.selectionStart??area.value.length;a=area.value.slice(0,s);z=area.value.slice(area.selectionEnd??s);sel.clear();hid.clear();wiped=false}
+    const seen={},l=(parts||[{t}]).map(p=>({...p}));let pre=a,post=z,st=said.filter(d=>d.s+d.len<=a.length);live=[];
+    const cut=n=>{pre=pre.slice(0,n);live=live.filter(d=>d.s+d.len<=n)},last_=()=>{
+      while(st.length&&st[st.length-1].s>=pre.trimEnd().length)st.pop();const c=st[st.length-1];
+      if(c&&!pre.slice(c.s+c.len).trim()){st.pop();return cut(c.s)}
+      cut(pre.replace(/(?:^|(?<=[.!?\n]))[^.!?\n]*[.!?\s]*$/,'').length);
+    };
+    l.forEach((p,n)=>{
+      let s=p.t.trim(),cmd=null;
+      if(p.f||end){if(DEL0.test(s)){wipe(a+z);pre=post='';live=[];st=[];return}cmd=s.match(DEL1);if(cmd)s=s.slice(0,cmd.index).replace(new RegExp('(?:^|[\\s,.])'+OOPS.replace(/ \)\*$/,' ?)*')+'$','iu'),'').trim()}
+      if(s){
+        const cap=!pre||/[.!?\n]\s*$/.test(pre);let x=written(sayPlain(pre?' '+s:s)).replace(/^ +/,'');
+        if(cap)x=x.replace(/^\p{Ll}/u,c=>c.toUpperCase());if(pre&&!/\s$/.test(pre)&&!/^[.,;:\n]/.test(x))x=' '+x;
+        let out='',at=0;const from=pre.length;
+        for(const d of sayDoubts(x,end&&n==l.length-1,cap)){
+          const o=d.o.join('|');d.k=o+'#'+(seen[o]=(seen[o]||0)+1);const i=sel.get(d.k);out+=x.slice(at,d.s);at=d.s+d.len;if(i!=null)d.i=i;const w=d.o[d.i];if(!hid.has(d.k))live.push({...d,s:from+out.length,len:w.length});out+=w;
+        }
+        out+=x.slice(at);pre+=out;st.push({s:from,len:out.length});
+      }
+      if(cmd)cmd[1]?cut(pre.replace(/\s*\S+\s*$/,'').length):last_();
+    });
+    st=st.map(d=>({...d,len:Math.min(d.len,pre.length-d.s)})).filter(d=>d.len>0);
+    if(post&&pre&&!/\s$/.test(pre)&&!/^\s/.test(post))pre+=' ';
+    ahead=pre;write_(pre+post,pre.length);if(end){done.push(...live);live=[];said=[...st,...said.filter(d=>d.s>=a.length&&post).map(d=>({...d,s:d.s+pre.length-a.length}))];a=null}draw();
   };
   return put;
 }
@@ -2938,8 +2971,8 @@ function write(){
     }finally{busy='';$('job').hidden=true;form.inert=false}
     meet(all,Date.now(),true);agendaSave();if(W==w)W=null;if(n==seq)await(pos>0?step(-1):mail());toast('Correo enviado a '+all.map(nameOf).slice(0,3).join(', ')+(all.length>3?' y '+(all.length-3)+' más':''));
   },'pri');
-  const form=el('div',{className:'mform'},to.box,more_,cc.box,bcc.box,el('div',{className:'mrec'},el('label',{},el('span',{textContent:'Asunto'})),el('div',{className:'mline'},sub),smic,sdub),
-    el('div',{className:'mtools'},send,mic,mbtn('clip','Adjuntar',()=>attach(w,()=>pickF.click()))),adub,area,files,pickF,
+  const form=el('div',{className:'mform'},to.box,more_,cc.box,bcc.box,el('div',{className:'mrec'},el('label',{},el('span',{textContent:'Asunto'})),el('div',{className:'mline'},sub),smic,smic?el('small',{className:'msay',textContent:DICHELP}):'',sdub),
+    el('div',{className:'mtools'},send,mic,mbtn('clip','Adjuntar',()=>attach(w,()=>pickF.click())),mic?el('small',{className:'msay',textContent:DICHELP}):''),adub,area,files,pickF,
     w.quote?el('details',{},el('summary',{textContent:'Mensaje anterior'}),el('label',{className:'c'},el('input',{type:'checkbox',checked:w.keep,onchange:e=>{w.keep=e.target.checked}}),' Incluirlo al final'),el('pre',{textContent:w.quote})):null,
     el('div',{className:'mtools'},mbtn('check','Guardar borrador',async()=>{ready();await draftSave()}),mbtn('trash','Descartar',async()=>{if(w.dirty&&!await ask('¿Descartar este correo?',w.draft?'Se pierden los cambios. El borrador guardado sigue en Borradores.':'Se pierde lo que has escrito.',[['Descartar',true]]))return;dict_?.stop();W=null;await(pos>0?step(-1):mail())})));
   $('extra').replaceChildren(form);$('scroll').scrollTop=0;grow();

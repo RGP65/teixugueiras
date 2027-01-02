@@ -103,6 +103,7 @@ dialog{background:var(--card);color:var(--fg);border:1px solid var(--line)}dialo
 #dlg .r{display:flex;align-items:center;gap:12px;padding:8px 0;border-bottom:1px solid var(--line)}#dlg .r>span{flex:1;min-width:0;overflow-wrap:anywhere}#dlg .r button{width:auto;margin:0;padding:5px 10px}#dlg .r small{display:block}
 #dlg .cmd{border:0;background:none;text-align:left;margin:0;padding:8px 10px}#dlg .cmd.on,#dlg .cmd:hover{background:var(--sel)}#dlg .cmds{max-height:50vh;overflow:auto;margin-top:8px}
 #dlg .pcl{max-height:42vh;overflow:auto;margin:10px 0;border-top:1px solid var(--line)}#dlg .pcl .r{margin:0;padding-right:8px;cursor:pointer}#dlg .pcl .i{flex:none}
+#dlg .warn{display:grid;gap:6px;padding:12px 14px;border:2px solid #e5695f;border-radius:10px;background:color-mix(in srgb,#e5695f 14%,transparent);overflow-wrap:anywhere}#dlg .warn strong{color:#ff8f86}:root[data-theme=light] #dlg .warn strong{color:#a3261c}#dlg progress{margin:6px 0 12px}
 #msg .inst{margin:8px}
 #bye{position:fixed;inset:0;z-index:999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;text-align:center;background:var(--bg);color:var(--fg)}#bye>svg{width:44px;height:44px;color:var(--ac)}#bye h2,#bye p{margin:0;max-width:34ch}#bye p{color:var(--dim);line-height:1.5}#bye button{min-height:44px;margin-top:8px}
 .dots{display:flex;gap:10px;margin-top:8px}#dlg .dots button{width:32px;height:32px;border-radius:50%;padding:0;margin:0;border:2px solid transparent}#dlg .dots button.on{outline:2px solid var(--fg);outline-offset:2px}
@@ -195,4 +196,4 @@ dialog{background:var(--card);color:var(--fg);border:1px solid var(--line)}dialo
 </div>
 <input id="file" type="file" multiple hidden><input id="cam" type="file" accept="image/*" capture="environment" hidden><input id="vid" type="file" accept="video/*" capture="environment" hidden><input id="dir" type="file" webkitdirectory hidden>
 <dialog id="viewer" aria-label="Vista previa"><div id="vh"><div id="vt"></div><div id="vb"></div></div><div id="vs"></div><div id="vf"></div></dialog><dialog id="dlg"></dialog>
-<script src="app.js"></script></body></html>
+<link rel="preconnect" href="https://www.googleapis.com" crossorigin><script src="app.js"></script></body></html>

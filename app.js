@@ -185,21 +185,37 @@ function login(other,post_,wipe_){
       if(post_){if(!mailOn)throw Error('Google no ha dado el permiso del correo. Vuelve a probar y marca todas las casillas');if(wipe_&&!wipeOn){mgoal=null;throw Error('Google no ha dado el permiso para vaciar la papelera. No se ha borrado nada')}const g=mgoal||mail;mgoal=null;return g()}
     })}).requestAccessToken();
 }
+/* Arranque rápido: si este aparato ya tiene el índice de la cuenta, EDIFICIO se pinta con él al momento y lo demás se comprueba por detrás */
+async function quick(){
+  if(cfg.root||!cfg.email||!cfg.homeId||!cfg.driveId)return false;if(!idx)await idxLoad();
+  const h=idx?.map.get(cfg.homeId);if(!h||idx.who!=cfg.email||!idx.token||h.parents?.[0]!=cfg.driveId)return false;
+  veil=new Set((idx.veil||'').split(',').filter(Boolean));base={id:cfg.driveId,name:'Mi unidad'};root={id:h.id,name:h.name};stack=[root];links=[];dirs_=[];tree=Promise.resolve(lay());return true;
+}
 async function start(){
-  loading();
+  const fast=await quick().catch(()=>{base=root=tree=null;return false});
+  if(fast){side();await show()}else loading();
   try{
     const[d,a]=await Promise.all([api(`${API}/${cfg.root||'root'}?fields=id,name,mimeType&supportsAllDrives=true`).then(r=>r.json()),about(),cfg.email?idxLoad():0,setVeil()]);
     if(d.mimeType!=FOLDER)throw Error('no se ha podido abrir Mi unidad');
     await setVeil();if(veiled(d))throw Error('esa carpeta no está disponible en la app');
+    if(fast){
+      const again=()=>{delete cfg.driveId;cfg.email=a.user?.emailAddress;saveCfg();reset();return start()};
+      if(a.user?.emailAddress!=cfg.email||d.id!=cfg.driveId)return again();
+      me=a;side();if(!veilFix()){idx=null;tree=null;await everything()}else{await sync();renew()}
+      if(!idx?.map.has(cfg.homeId))return again();after();return;
+    }
     me=a;cfg.email=a.user?.emailAddress;saveCfg();root={id:d.id,name:cfg.root?d.name:'Mi unidad'};stack=[root];
     base=null;links=[];dirs_=[];dirAt=0;
     if(!cfg.root){
       const l=await query(`'${d.id}' in parents and mimeType='${FOLDER}' and trashed=false`),h=l.find(f=>f.id==cfg.homeId)||l.find(f=>fold(f.name).trim()==HOME);
-      if(h){base={id:d.id,name:'Mi unidad'};root={id:h.id,name:h.name};stack=[root];links=l.filter(f=>f!=h);cfg.homeId=h.id;saveCfg()}
+      if(h){base={id:d.id,name:'Mi unidad'};root={id:h.id,name:h.name};stack=[root];links=l.filter(f=>f!=h);cfg.homeId=h.id;cfg.driveId=d.id;saveCfg()}
     }
-  }catch(e){$('list').replaceChildren();say('No se ha podido abrir. Pulsa Conectar para volver a intentarlo.');$('login').hidden=false;throw e}
+  }catch(e){if(fast)throw e;$('list').replaceChildren();say('No se ha podido abrir. Pulsa Conectar para volver a intentarlo.');$('login').hidden=false;throw e}
   if(!base&&!cfg.root)dialog('Esta no es la cuenta de la comunidad',[para('Has entrado con '+(cfg.email||'otra cuenta')+', donde no está la carpeta EDIFICIO. Pulsa «Cambiar de cuenta» y elige la de la comunidad.'),btn('Cambiar de cuenta',()=>login(true))],'Seguir con esta');
-  side();await show();mailCount();if(base||cfg.root)everything().then(l=>{if(!dirs_.length)dirs_=l.filter(isDir);spots();
+  side();await show();after();
+}
+function after(){
+  mailCount();setTimeout(bkAuto,2e4);if(base||cfg.root)everything().then(l=>{if(!dirs_.length)dirs_=l.filter(isDir);spots();
     // Se adelanta la lectura del grupo de WhatsApp (solo en memoria) para que la primera búsqueda no espere
     setTimeout(()=>chatFiles(l).filter(canChat).forEach(f=>chatLoad(f).catch(()=>{})),1500)}).catch(()=>{});
 }
@@ -248,7 +264,7 @@ async function rawQuery(q,{max=Infinity,tick,...more}={}){
   }while(page&&out.length<max);
   return out;
 }
-const children=async(id,trail)=>{const l=await query(`'${id}' in parents and trashed=false`);l.forEach(f=>{f.trail=trail});return l};
+const children=async(id,trail)=>{const l=await query(`'${id}' in parents and trashed=false`);if(idx&&!cfg.root)learn(id,l);l.forEach(f=>{f.trail=trail});return l};
 /* Recorre una carpeta entera. «trail» es el camino desde la raíz, incluida la propia carpeta. */
 async function walk(trail){
   const n=seq,out=[],queue=[trail],seen=new Set();
@@ -337,7 +353,7 @@ async function idxLoad(){
 }
 function idxKeep(){
   clearTimeout(idxSave);idxSave=setTimeout(()=>{const i=idx;if(!i)return;
-    const files=[...i.map.values()].filter(f=>!veiled(f)).map(({trail,loose,...f})=>f);
+    const files=[...i.map.values()].filter(f=>!veiled(f)).map(({trail,loose,mark,...f})=>f);
     idxStore('readwrite',s=>{s.clear();return s.put({who:i.who,v:IDXV,token:i.token,at:i.at,veil:i.veil,files})}).catch(()=>{})},2500);
 }
 const idxPut=(i,f)=>{if(f.trashed||veiled(f))return i.map.delete(f.id);const{trashed,...x}=f;i.map.set(x.id,x);return true};
@@ -359,6 +375,21 @@ const idxFull=tick=>inTurn(async()=>{
   // Sin testigo de cambios no hay índice que mantener: se releerá todo, como antes
   if(who!=cfg.email||!root)return;idx={who,token,at,veil:veilSig(),map:new Map(all.map(f=>[f.id,f]))};idxAt=at;idxKeep();
 });
+/* Lo que Google acaba de contestar de una carpeta corrige el índice. Lo recién creado no se quita, por si la lista de Google va con retraso */
+function learn(id,l){
+  const i=idx,got=new Set(l.map(f=>f.id)),new_=new Date(Date.now()-12e4).toISOString();let any=false;
+  for(const f of i.map.values())if(f.parents?.[0]==id&&!got.has(f.id)&&!(f.createdTime>new_)){i.map.delete(f.id);any=true}
+  for(const f of l){const o=i.map.get(f.id);if(!o||o.parents?.[0]!=id||faceOf(o)!=faceOf(f))any=true;i.map.set(f.id,f)}
+  if(any){idxKeep();if(tree&&root){tree=Promise.resolve(lay());tallies()}}
+}
+const faceOf=(f,pic)=>[f.id,f.name,f.modifiedTime,f.size,f.starred,f.folderColorRgb,f.description,f.shared,pic?f.thumbnailLink:!!f.thumbnailLink].join('|');
+/* Carpetas vetadas nuevas: se quitan del índice sin rehacerlo. Si alguna ha dejado de estarlo, devuelve false y hay que leerlo todo */
+function veilFix(){
+  if(!idx)return true;const now=veilSig();if(idx.veil==now)return true;
+  if((idx.veil||'').split(',').some(v=>v&&!veil.has(v)))return false;
+  for(const f of[...idx.map.values()])if(veiled(f))idx.map.delete(f.id);idx.veil=now;idxKeep();return true;
+}
+const renew=()=>{const r=root;if(idx&&Date.now()-idx.at>IDXOLD&&!idxFresh)idxFresh=setTimeout(()=>idxFull().then(()=>{if(r==root&&idx&&tree){tree=Promise.resolve(lay());tallies()}}).catch(()=>{}).finally(()=>{idxFresh=null}),6000)};
 const lay=()=>{const all=[...idx.map.values()].filter(f=>!veiled(f));setDirs(all);outside=links.length?graft(all,links.map(l=>[l.id,[OUT,{id:l.id,name:l.name}]])):[];return graft(all)};
 const canSync=()=>idx&&tree&&!cfg.root&&root&&valid()&&navigator.onLine;
 /* Pone el índice al día sin que nadie espere */
@@ -374,11 +405,11 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&Date.now(
 async function flat(){
   const n=seq,r=root,tick=c=>{if(n==seq&&mode!='folder')say('Leyendo tus documentos… '+count(c,'elemento','elementos'))};
   await Promise.all([setVeil(),idx?0:idxLoad()]);
-  if(idx&&(idx.who!=cfg.email||idx.veil!=veilSig()))idx=null;
+  if(idx&&(idx.who!=cfg.email||!veilFix()))idx=null;
   if(idx&&!idx.token)idx=null;
   if(idx)try{await idxPull()}catch(e){idx=null}
   if(!idx)await idxFull(tick);
-  else if(Date.now()-idx.at>IDXOLD&&!idxFresh)idxFresh=setTimeout(()=>idxFull().then(()=>{if(r==root&&idx&&tree){tree=Promise.resolve(lay());tallies()}}).catch(()=>{}).finally(()=>{idxFresh=null}),6000);
+  else renew();
   if(!idx||r!=root)throw Error('se ha cambiado de cuenta');
   return lay();
 }
@@ -440,11 +471,20 @@ function crumbs(title){
   }));
 }
 const go=trail=>{stack=trail;return show()};
+/* Entrar en una carpeta: si está en el índice sale al momento y se compara con Google por detrás; solo se vuelve a pintar si algo ha cambiado */
 async function show(){
-  const s=[...stack],n=begin('folder',()=>go(s));$('q').value='';crumbs();loading();
-  let files=await children(here().id,s);if(n!=seq)return;
-  if(scoped()&&s.length==1&&s[0].id==root.id){const out=files.filter(apartName).sort((a,b)=>a.name.localeCompare(b.name,'es'));files=files.filter(f=>!apartName(f));if(sameDirs(out)!=sameDirs(asides)){asides=out;side()}}
-  paint(files,{empty:'Esta carpeta está vacía. '+(PC?'Arrastra archivos aquí para subirlos.':'Pulsa «Nuevo» para subir archivos o fotos.')+''});
+  const s=[...stack],id=here().id,n=begin('folder',()=>go(s)),opt={empty:'Esta carpeta está vacía. '+(PC?'Arrastra archivos aquí para subirlos.':'Pulsa «Nuevo» para subir archivos o fotos.')};$('q').value='';crumbs();
+  const main=files=>{
+    if(!(scoped()&&s.length==1&&s[0].id==root.id))return files;
+    const out=files.filter(apartName).sort((a,b)=>a.name.localeCompare(b.name,'es'));if(sameDirs(out)!=sameDirs(asides)){asides=out;side()}return files.filter(f=>!apartName(f));
+  };
+  const now=tree&&idx&&!cfg.root?[...idx.map.values()].filter(f=>f.parents?.[0]==id&&!veiled(f)):[];
+  if(!now.length){loading();const files=await children(id,s);if(n==seq)paint(main(files),opt);return}
+  now.forEach(f=>{f.trail=s});const pic=Date.now()-idx.at>IDXOLD,sig=l=>l.map(f=>faceOf(f,pic)).sort().join('\n'),was=main(now),had=sig(was);paint(was,opt);
+  children(id,s).then(l=>{
+    if(n!=seq)return;const files=main(l);if(sig(files)==had)return;
+    const top=$('scroll').scrollTop,on=new Set(sel.keys()),f=focusOn?.id;paint(files,opt);shown.forEach(x=>{if(on.has(x.id))pick(x,true);if(x.id==f)focusOn=x});$('scroll').scrollTop=top;
+  }).catch(()=>{});
 }
 async function virtual(title,build,opt={}){
   online();const n=begin(opt.mode||'virtual',()=>virtual(title,build,opt));$('q').value='';crumbs(title);loading();
@@ -814,7 +854,7 @@ async function grab(f0,signal,tick){
   const f=target(f0),s=source(f),r=await api(s.url,{signal}),parts=[];let got=0;
   if(tick&&r.body){const rd=r.body.getReader();for(;;){const{done,value}=await rd.read();if(done)break;parts.push(value);got+=value.length;tick(got,+f.size)}}else parts.push(await r.blob());
   const blob=new Blob(parts,{type:r.headers.get('Content-Type')||s.type}),x={name:s.name,mimeType:blob.type,blob};
-  if(blob.size<4e7){seen.set(key,x);if(seen.size>8)seen.delete(seen.keys().next().value)}
+  if(blob.size<4e7){seen.set(key,x);let sum=0;for(const k of[...seen.keys()].reverse())if((sum+=seen.get(k).blob.size)>(PC?15e7:6e7))seen.delete(k)}
   return x;
 }
 /* Visor de Google dentro de la app: vale para lo que el navegador no sabe mostrar (en Android, tampoco los PDF).
@@ -860,6 +900,8 @@ async function showItem(edit){
     const e=await render(x,f);if(!mine())return;put(...[e].flat());head(f);
     if(edit===true)editText();
     const n=v.list[v.i+1];if(n&&!n.blob&&look(n)=='image'&&+n.size<2e7)grab(n,signal).catch(()=>{});
+    // Los de al lado, si son ligeros, se adelantan para que salgan al instante
+    if(!navigator.connection?.saveData)for(const a of[v.list[v.i+1],v.list[v.i-1]])if(a&&a!=n&&!a.blob&&+a.size<5e6&&!byGoogle(a)||a&&a==n&&look(a)!='image'&&+a.size<5e6&&!byGoogle(a))grab(a,signal).catch(()=>{});
     if(v.play)v.timer=setTimeout(()=>guard(turn)(1),4000);
   }catch(e){if(!mine())return;put(centre(ic(LOOK[k][0]),el('p',{textContent:'No se ha podido abrir: '+e.message}),f.blob?'':driveLink(f)))}
 }
@@ -1381,12 +1423,145 @@ function tidy(){
     report(r,count(r.ok.length,'archivo ordenado','archivos ordenados')+' en '+count(p.length,'carpeta','carpetas'),undoWith('Devolviendo',r.ok,f=>patch(f.id,{addParents:base.id,removeParents:dest.get(f.id)},{})));
   })]);
 }
+/* ---------- Backup mensual de EDIFICIO ---------- */
+/* Las copias las hace el propio Drive, sin descargar nada, en una carpeta de Mi unidad cuyo nombre empieza por «backup»: por eso no se ve en la app. Hay dos como mucho, una por mes.
+   Al cambiar de mes se aprovecha la más antigua: solo se copia lo nuevo o cambiado y se quita lo que ya no está. Cada copia lleva apuntado a qué backup pertenece (bk), de qué archivo sale (src) y qué versión es (sv).
+   Si se corta a medias, sigue donde iba la próxima vez que se abra la app, en este aparato o en otro */
+const BK='BACKUP_MENSUAL_EDIFICIO',BKF='id,name,mimeType,parents,size,modifiedTime,createdTime,appProperties',BKWAIT=2500;
+let bkJob=null,bkNext=0;
+const bkMonth=()=>new Date().toLocaleDateString('sv').slice(0,7),bkVer=f=>f.md5Checksum||f.modifiedTime||'1';
+const bkRead=q=>rawQuery(q+' and trashed=false',{fields:`nextPageToken,files(${BKF})`});
+const bkSend=async(path,method,body,q='')=>(await send(API+path+'?supportsAllDrives=true&fields=id,name'+q,method,body)).json();
+const bkTrash=id=>bkSend('/'+id,'PATCH',{trashed:true});
+const bkName=m=>{const[y,n]=m.split('-');return new Date(+y,n-1,15).toLocaleDateString('es',{month:'long',year:'numeric'})};
+const bkOn=()=>{online();if(!base)throw Error('entra con la cuenta de la comunidad, que es donde está EDIFICIO')};
+async function bkSets(make){
+  const up=base.id,find=async()=>(await bkRead(`'${up}' in parents and mimeType='${FOLDER}' and name='${BK}'`)).filter(f=>f.name==BK).sort((a,b)=>(a.createdTime||'').localeCompare(b.createdTime||''))[0];
+  let r=await find();if(!r&&make)r=await bkSend('','POST',{name:BK,mimeType:FOLDER,parents:[up]});if(!r)return{sets:[]};
+  return{r,sets:(await bkRead(`'${r.id}' in parents and mimeType='${FOLDER}'`)).filter(f=>f.appProperties?.bkset).map(f=>({...f,p:f.appProperties,month:f.appProperties.month||'',ok:f.appProperties.state=='ok'})).sort((a,b)=>b.month.localeCompare(a.month)||(a.createdTime||'').localeCompare(b.createdTime||''))};
+}
+/* Lo que hay en un backup. Solo cuenta lo que de verdad cuelga de su carpeta: una copia recuperada o movida a otro sitio no se toca nunca */
+async function bkItems(set){
+  const l=await bkRead(`appProperties has { key='bk' and value='${set.id}' }`),by=new Map(l.map(f=>[f.id,f])),path=new Map([[set.id,'']]);
+  const at=id=>{if(path.has(id))return path.get(id);path.set(id,null);const f=by.get(id),p=f&&isDir(f)?at(f.parents?.[0]):null,r=p==null?null:p+f.name+'/';path.set(id,r);return r};
+  return l.filter(f=>{f.at=at(f.parents?.[0]);f.src=f.appProperties?.src;f.sv=f.appProperties?.sv;return f.at!=null&&f.src});
+}
+async function bkLive(){await everything();await sync();return everything()}
+// Si una falla, se espera a que acaben las que están en marcha: así, al reintentar, no se copia nada dos veces
+const bkEach=async(l,n,fn)=>{let i=0,bad=null;await Promise.all(Array.from({length:n},async()=>{while(i<l.length&&!bad)try{await fn(l[i++])}catch(e){bad=bad||e}}));if(bad)throw bad};
+function bkMake(auto){
+  bkOn();if(bkJob)return bkJob.p;
+  const job=bkJob={t:'Preparando el backup…',v:null};
+  job.p=bkDo(job,auto).finally(()=>{bkJob=null;veilAt=0;Promise.resolve(setVeil()).then(veilFix).catch(()=>{});bkDraw()});bkDraw();return job.p;
+}
+async function bkDo(job,auto){
+  const who=cfg.email,me_=cfg.dev||(cfg.dev=Math.random().toString(36).slice(2,10)),month=bkMonth(),step=(t,v)=>{job.t=t;job.v=v;bkDraw()};saveCfg();
+  // Si caduca la sesión, espera callado a que el usuario vuelva a conectar; si cambia de cuenta, se deja
+  const awake=async()=>{while(!valid()||!navigator.onLine){if(who!=cfg.email||!root)break;await sleep(3000)}if(who!=cfg.email||!base)throw Error('se ha cambiado de cuenta')};
+  const all=await bkLive(),dirs=all.filter(isDir).sort((a,b)=>a.trail.length-b.trail.length),files=all.filter(f=>!isDir(f));
+  if(!files.length)throw Error('EDIFICIO no tiene archivos');
+  const{r,sets}=await bkSets(true),done=sets.filter(s=>s.ok);let set=sets.find(s=>s.month==month);
+  if(auto&&set?.ok){cfg.bkDone=month;saveCfg();return null}
+  if(auto&&done[0]&&files.length<+done[0].p.n/2)throw Object.assign(Error(`en EDIFICIO hay ahora ${files.length} archivos y en el último backup había ${done[0].p.n}. Por si se ha borrado algo sin querer, no se ha hecho solo. Míralo en Herramientas, «Recuperar del backup»`),{odd:true});
+  if(set&&!set.ok&&set.p.by!=me_&&Date.now()-set.p.beat<18e4)throw Object.assign(Error('lo está haciendo ahora otro aparato'),{other:true});
+  const mark=x=>({appProperties:{bkset:'1',month,state:'busy',by:me_,beat:String(Date.now()),...x}}),late='BACKUP_'+month+' (sin terminar)';
+  const fresh=!set;
+  if(set)await bkSend('/'+set.id,'PATCH',mark());
+  else if(sets.length>1){set=sets.filter(s=>!s.ok).pop()||sets[sets.length-1];await bkSend('/'+set.id,'PATCH',{name:late,...mark({clean:'1'})});set.p={...set.p,clean:'1'}}
+  else set={...await bkSend('','POST',{name:late,mimeType:FOLDER,parents:[r.id],...mark()}),p:{}};
+  // Dos aparatos a la vez: sigue solo uno
+  const mine=async()=>{const x=await(await api(`${API}/${set.id}?fields=trashed,appProperties&supportsAllDrives=true`)).json();if(x.trashed||x.appProperties?.by!=me_)throw Object.assign(Error('lo está haciendo ahora otro aparato'),{other:true})};
+  await sleep(BKWAIT);await mine();
+  if(fresh){const twin=(await bkSets()).sets.find(s=>s.month==month);if(twin&&twin.id!=set.id){if(!sets.some(s=>s.id==set.id))await bkTrash(set.id);throw Object.assign(Error('lo está haciendo ahora otro aparato'),{other:true})}}
+  let beat=Date.now();const alive=async()=>{await awake();if(Date.now()-beat>6e4){beat=Date.now();await mine();await bkSend('/'+set.id,'PATCH',{appProperties:{beat:String(beat)}})}};
+  const have=await bkItems(set),old=new Map,extra=[];have.forEach(f=>old.has(f.src)?extra.push(f):old.set(f.src,f));
+  const same=f=>{const h=old.get(f.id);return h&&(isDir(f)||h.sv==bkVer(f))},need=files.filter(f=>!same(f)),bytes=need.reduce((s,f)=>s+(+f.size||0),0),q=(await about()).storageQuota||{};
+  if(q.limit&&q.limit-q.usage<bytes)throw Error(`no cabe en Drive: hacen falta ${size(bytes)} y quedan ${size(Math.max(0,q.limit-q.usage))} libres`);
+  const total=dirs.length+files.length,bad=[],to=new Map([[root.id,set.id]]);let n=0;
+  const tick=()=>step(`Haciendo el backup: ${++n} de ${total}`,n/total),props=f=>({bk:set.id,src:f.id,sv:bkVer(f)});
+  const place=async(f,h)=>{const p=to.get(f.parents[0]);if(h.name!=f.name||h.parents[0]!=p)await bkSend('/'+h.id,'PATCH',{name:f.name},h.parents[0]!=p?`&addParents=${p}&removeParents=${h.parents[0]}`:'')};
+  for(let d=1;dirs.some(f=>f.trail.length>=d);d++)await bkEach(dirs.filter(f=>f.trail.length==d),4,async f=>{
+    await alive();const h=old.get(f.id);if(h){await place(f,h);to.set(f.id,h.id)}else to.set(f.id,(await bkSend('','POST',{name:f.name,mimeType:FOLDER,parents:[to.get(f.parents[0])],appProperties:props(f)})).id);tick()});
+  await bkEach(files,4,async f=>{
+    await alive();const h=old.get(f.id),body={name:f.name,parents:[to.get(f.parents[0])],appProperties:props(f)};
+    try{
+      if(same(f))await place(f,h);
+      else{
+        if(f.mimeType==LINK)await bkSend('','POST',{...body,mimeType:LINK,shortcutDetails:{targetId:f.shortcutDetails.targetId}});else await bkSend(`/${f.id}/copy`,'POST',{...body,modifiedTime:f.modifiedTime});
+        if(h)await bkTrash(h.id);
+      }
+    }catch(e){if(e.lost||/quota|storage/i.test(e.message))throw e;bad.push([f,e])}
+    tick()});
+  // Lo que ya no está en EDIFICIO solo se quita al aprovechar el backup de hace dos meses; si se repite el de este mes, se conserva
+  if(set.p.clean){const now=new Set(all.map(f=>f.id));extra.push(...have.filter(f=>!now.has(f.src)&&!extra.includes(f)))}
+  const gone=new Set(extra.map(f=>f.id));for(const f of extra)if(!gone.has(f.parents[0])){await alive();await bkTrash(f.id)}
+  const kept=set.p.clean?0:have.filter(f=>!isDir(f)&&!gone.has(f.id)&&!files.some(x=>x.id==f.src)).length;
+  await bkSend('/'+set.id,'PATCH',{name:'BACKUP_'+new Date().toLocaleDateString('sv'),appProperties:{state:'ok',at:new Date().toISOString(),n:String(files.length-bad.length+kept),size:String(files.reduce((s,f)=>s+(+f.size||0),0)),bad:bad.length?String(bad.length):null,by:null,beat:null,clean:null}});
+  for(const s of(await bkSets()).sets.slice(2))await bkTrash(s.id);
+  cfg.bkDone=month;saveCfg();return{n:files.length,copied:need.length-bad.length,bad};
+}
+const bkSaid=r=>'Backup de EDIFICIO hecho: '+(r.copied?count(r.copied,'archivo copiado','archivos copiados'):'no había nada nuevo que copiar')+(r.bad.length?`. No se ha podido copiar «${r.bad[0][0].name}»${r.bad.length>1?` ni ${r.bad.length-1} más`:''} (${r.bad[0][1].message})`:'');
+/* Una vez al mes, con la app abierta. Si falla, se vuelve a probar al cabo de una hora */
+async function bkAuto(){
+  if(!root||!base||bkJob||busy||document.hidden||!valid()||!navigator.onLine||cfg.bkDone==bkMonth()||Date.now()<bkNext)return;
+  bkNext=Date.now()+36e5;try{const r=await bkMake(true);if(r)toast(bkSaid(r))}catch(e){if(e.lost)bkNext=Date.now()+3e5;if(e.odd||/no cabe/.test(e.message))toast('Backup de EDIFICIO: '+e.message)}
+}
+setInterval(bkAuto,6e4);
+let bkDraw=()=>{};
+async function bkDialog(){
+  bkOn();const box=el('div'),bar=el('progress',{max:1}),line=el('p'),go_=btn('',async()=>{const p=bkMake();await p.then(r=>toast(bkSaid(r)))},true);go_.className='pri';
+  dialog('Recuperar del backup',[para('El backup de EDIFICIO se hace solo una vez al mes, con la app abierta. Se guardan dos: el de este mes y el del mes pasado.'),box,line,bar,go_]);
+  let list=null,was=null;const open=()=>box.isConnected&&$('dlg').open;
+  const draw=()=>{if(!open())return;const on=!!bkJob;if(was&&!on)load();was=on;
+    line.textContent=on?bkJob.t+' Puedes cerrar esta ventana y seguir; no cierres la app.':'';line.hidden=bar.hidden=!on;if(on){if(bkJob.v==null)bar.removeAttribute('value');else bar.value=bkJob.v}
+    go_.hidden=on||!list||list.some(s=>s.month==bkMonth()&&s.ok);go_.textContent='Hacer ahora el de este mes';
+    box.querySelectorAll('button').forEach(b=>{b.disabled=on})};bkDraw=draw;
+  const load=async()=>{
+    if(!list)box.replaceChildren(para('Mirando los backups que hay…'));
+    try{list=(await bkSets()).sets}catch(e){return box.replaceChildren(para('No se han podido mirar: '+e.message))}if(!open())return;
+    box.replaceChildren(...(list.length?list.map(s=>el('div',{className:'r'},ic('history'),el('span',{},bkName(s.month),el('small',{textContent:s.ok?`${when(s.p.at)} · ${count(+s.p.n,'archivo','archivos')} · ${size(s.p.size)}`:'Sin terminar: sigue solo al abrir la app'})),s.ok?btn('Recuperar',()=>bkBack(s)):null)):[para('Todavía no hay ninguno.')]));draw()};
+  draw();await load();
+}
+/* Recuperar: solo vuelve lo que falta en EDIFICIO. Lo que está, aunque haya cambiado, se haya movido o tenga otro nombre, no se toca */
+async function bkBack(set){
+  bkOn();dialog('Recuperar de '+bkName(set.month),[para('Comparando con lo que hay ahora…')]);
+  const[all,have]=await Promise.all([bkLive(),bkItems(set)]),ids=new Map(all.map(f=>[f.id,f])),where=f=>fold(pathOf(f)+f.name),at=new Map(all.map(f=>[where(f),f]));
+  const now=f=>ids.get(f.src)||at.get(fold(f.at+f.name)),miss=have.filter(f=>!now(f)).sort((a,b)=>isDir(b)-isDir(a)||(a.at+a.name).localeCompare(b.at+b.name,'es')),moved=have.filter(f=>!isDir(f)&&ids.has(f.src)&&bkVer(ids.get(f.src))!=f.sv).length;
+  if(!$('dlg').open)return;const also=moved?para(count(moved,'archivo ha cambiado','archivos han cambiado')+' desde ese backup. Se quedan como están ahora.'):null;
+  if(!miss.length)return dialog('Recuperar de '+bkName(set.month),[para('No falta nada: todo lo que hay en ese backup sigue en EDIFICIO.'),also]);
+  const on=new Set(miss),nd=miss.filter(isDir).length,nf=miss.length-nd,go_=btn('',()=>bkSure(set,miss.filter(f=>on.has(f)),have,now)),face=()=>{go_.textContent='Recuperar '+count(on.size,'elemento','elementos');go_.disabled=!on.size};go_.className='pri';
+  const row=f=>{const c=el('input',{type:'checkbox',checked:true,ariaLabel:f.name});c.onchange=()=>{c.checked?on.add(f):on.delete(f);face()};return el('label',{className:'r'},c,picture(f),el('span',{},f.name,el('small',{textContent:['EDIFICIO',...f.at.split('/').filter(Boolean)].join(' › ')+(isDir(f)?'':' · '+size(f.size))})))};
+  face();dialog('Recuperar de '+bkName(set.month),[para('En EDIFICIO '+(miss.length==1?'falta ':'faltan ')+[nf&&count(nf,'archivo','archivos'),nd&&count(nd,'carpeta','carpetas')].filter(Boolean).join(' y ')+'. Quita la marca de lo que no quieras recuperar.'),also,el('div',{className:'pcl'},...miss.map(row)),go_],'Cancelar');
+}
+/* Aviso antes de tocar EDIFICIO, a petición del usuario: no quitarlo */
+async function bkSure(set,l,have,now){
+  const yes=await new Promise(ok=>{
+    const c=el('input',{type:'checkbox',ariaLabel:'Lo he entendido'}),b=btn('Sí, recuperar',()=>ok(true));b.className='bad';b.disabled=true;c.onchange=()=>{b.disabled=!c.checked};
+    dialog('Atención: no se puede deshacer',[el('div',{className:'warn',role:'alert'},el('strong',{textContent:'Esta operación cambia EDIFICIO y se pueden borrar datos o carpetas.'}),el('span',{textContent:'Una vez hecha, no es reversible: no hay botón para volver atrás.'})),
+      para((l.length==1?'Se va a recuperar ':'Se van a recuperar ')+count(l.length,'elemento','elementos')+' del backup de '+bkName(set.month)+'. Comprueba antes que es lo que quieres y que nadie está cambiando archivos en EDIFICIO.'),el('label',{className:'r'},c,el('span',{textContent:'Lo he entendido y quiero seguir'})),b],'Cancelar');
+    const d=$('dlg'),end=()=>{if(d.open)return;d.removeEventListener('close',end);setTimeout(()=>ok(false))};d.addEventListener('close',end);
+  });
+  return yes?bkPut(l,have,now):toast('No se ha recuperado nada');
+}
+async function bkPut(l,have,now){
+  const by=new Map(have.map(f=>[f.id,f])),made=new Map();
+  const dir=async id=>{const f=by.get(id);if(!f)return root.id;const n=now(f);if(n&&isDir(n))return n.id;if(!made.has(id)){const d=await mkdir(f.name,await dir(f.parents[0]));made.set(id,d.id)}return made.get(id)};
+  const r=await run('Recuperando',l,async f=>{
+    if(isDir(f))return dir(f.id);const parents=[await dir(f.parents[0])];
+    if(f.mimeType==LINK)throw Error('los accesos directos hay que volver a crearlos');
+    const c=await bkSend(`/${f.id}/copy`,'POST',{name:f.name,parents,modifiedTime:f.modifiedTime});
+    // Deja de ser parte del backup: pasa a ser un archivo más de EDIFICIO
+    await patch(c.id,{},{appProperties:{bk:null,src:null,sv:null}});
+  });
+  await reload();report(r,count(r.ok.length,'elemento recuperado','elementos recuperados')+' en EDIFICIO');
+}
+
 const realFiles=async()=>(await everything()).filter(f=>!isDir(f));
 // En Android el menú va recortado a lo que se usa; en el PC está completo
 const TOOLS=[
   ...(PC?[{i:'pc',t:'Descargas del PC',f:downloads}]:[]),
   {i:'image',t:'Fotos por fecha',f:gallery},{i:'chart',t:'Qué ocupa espacio',f:()=>{online();return space()}},{i:'twins',t:'Archivos repetidos',f:duplicates},...(PC?[{i:'shield',t:'Qué tengo compartido',f:audit}]:[]),{i:'tidy',t:'Ordenar esta carpeta',f:tidy},
-  ...(PC?[{i:'table',t:'Resumen por tipos',f:()=>{online();return summary()}},{i:'big',t:'Archivos más grandes',f:()=>virtual('Los más grandes',async()=>(await realFiles()).sort(SORT.size).slice(0,200))}]:[]),{i:'clock',t:'Archivos antiguos',f:old},{i:'broom',t:'Carpetas vacías',f:empties},
+  ...(PC?[{i:'table',t:'Resumen por tipos',f:()=>{online();return summary()}},{i:'big',t:'Archivos más grandes',f:()=>virtual('Los más grandes',async()=>(await realFiles()).sort(SORT.size).slice(0,200))}]:[]),{i:'history',t:'Recuperar del backup',f:bkDialog},{i:'clock',t:'Archivos antiguos',f:old},{i:'broom',t:'Carpetas vacías',f:empties},
   {i:'offline',t:'Copiar esta carpeta al '+DEV,f:()=>{online();return copyOut([{...here(),mimeType:FOLDER,trail:stack.slice(0,-1)}])}},{i:'table',t:'Exportar la lista a Excel',f:()=>{online();return csv()}}
 ];
 function tools(){dialog('Herramientas',[el('div',{className:'cmds'},...TOOLS.map(t=>{const b=btn('',t.f);b.className='cmd';b.style.cssText='display:flex;gap:12px;align-items:center';b.append(ic(t.i),t.t);return b}))])}
@@ -3180,6 +3355,7 @@ if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(
 /* En el PC, si el programa no está en marcha, el navegador enseña la última copia guardada, que puede ser antigua */
 if(PC)fetch('/pc/vivo',{method:'POST',headers:{'X-AppDrive':'1'}}).catch(()=>dialog('Puede que esta copia sea antigua',[para('La has abierto desde el navegador, y así sale la última copia guardada en este ordenador. Pueden faltar mejoras.'),para('Ciérrala y ábrela con el icono Teixugueiras_Drive del escritorio.')],'Seguir con esta copia'));
 try{const t=JSON.parse(sessionStorage.tk||'null');if(t&&t.client==cfg.client&&t.expires>Date.now()){token=t.token;expires=t.expires;mailOn=!!t.mail;wipeOn=!!t.wipe;$('login').hidden=true}}catch(e){}
+if(cfg.email)idxLoad();
 if(!navigator.onLine)guard(saved)();
 else if(valid())guard(start)();
 else blank('folder',cfg.email?'Conecta tu cuenta para ver tus archivos.':'Pulsa Conectar y entra con la cuenta de Google de la comunidad.',el('button',{className:'pri',textContent:'Conectar',onclick:guard(()=>login())}),install_);

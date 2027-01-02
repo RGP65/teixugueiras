@@ -447,7 +447,7 @@ const loose=l=>{l.forEach(f=>{f.trail=[root];f.loose=true});return l};
 let deeper=false; // Entrar en una carpeta de Archivados: Atrás debe volver a la lista de carpetas
 function begin(m,again){
   dict_?.stop();wide_=false;APART.forEach(a=>{a.now=a.own=false});  if(!replay)hush();money_=null;chat_=null;mode=m;current=again;moneyQ=[];$('year').hidden=true;focusOn=null;anchor=-1;closePop();
-  if(!replay){hist.length=['search','saved','mail'].includes(m)&&hist[pos]?.m==m&&!deeper?pos:pos+1;hist.push({m,again});pos=hist.length-1;track()}
+  if(!replay){hist.length=['search','mail'].includes(m)&&hist[pos]?.m==m&&!deeper?pos:pos+1;hist.push({m,again});pos=hist.length-1;track()}
   deeper=false;clearSel();$('extra').replaceChildren();buttons();return ++seq;
 }
 const quiet=fn=>{replay=true;try{return fn()}finally{replay=false}};
@@ -492,7 +492,6 @@ async function virtual(title,build,opt={}){
 }
 let typed_='';
 async function search(text=$('q').value.trim()){
-  if(mode=='saved')return saved();
   online();if(!text)return show();
   if(mode=='search'&&!replay&&typed_&&(text.startsWith(typed_)||typed_.startsWith(text))){APART.forEach(a=>{a.next=a.next||a.now});wideNext=wideNext||wide_}typed_=text;
   const n=begin('search',()=>{$('q').value=text;return search(text)});crumbs('Resultados de «'+text+'»');if(!tree)loading();
@@ -579,14 +578,14 @@ function more(from,opt){
   }
 }
 function line(f,opt){
-  const grid=opt.grid??cfg.grid,k=look(f),name=el('span',{},f.name+(f.mimeType==LINK?' ↗':''));if(f.starred)name.append(ic('star','st'));if(isDir(f)&&mode!='trash'&&mode!='saved')name.append(badge(f.id));
+  const grid=opt.grid??cfg.grid,k=look(f),name=el('span',{},f.name+(f.mimeType==LINK?' ↗':''));if(f.starred)name.append(ic('star','st'));if(isDir(f)&&mode!='trash')name.append(badge(f.id));
   const t=el('span',{className:'t'},name),bytes=f.total??f.size,day=f.modifiedTime?new Date(f.modifiedTime).toLocaleDateString('es',{day:'numeric',month:'short',year:'numeric'}):'';
   if(mode!='folder'&&pathOf(f))t.append(el('small',{textContent:pathOf(f)}));
   if(opt.search&&!isDir(f))t.append(moneyLine(f));
   t.append(el('small',{className:'meta',textContent:[bytes!=null?size(bytes):'',day].filter(Boolean).join(' · ')}));
   if(f.share!=null){const b=el('i');b.style.width=f.share*100+'%';t.append(el('span',{className:'bar'},b))}
   const b=el('button',{className:'n',title:f.name},picture(f,grid?400:['image','video'].includes(k)?80:0),t),box=el('input',{type:'checkbox',ariaLabel:'Marcar '+f.name});
-  const li=el('li',{draggable:mode!='saved'&&mode!='trash'},box,b,el('span',{className:'date',textContent:day}),el('span',{className:'size',textContent:bytes!=null?size(bytes):isDir(f)?'':'—'}),
+  const li=el('li',{draggable:mode!='trash'},box,b,el('span',{className:'date',textContent:day}),el('span',{className:'size',textContent:bytes!=null?size(bytes):isDir(f)?'':'—'}),
     el('button',{className:'m ib',ariaLabel:'Opciones de '+f.name,onclick:e=>{e.stopPropagation();popup(itemMenu(f,opt),e.currentTarget)}},ic('dots')));
   f.mark=on=>{box.checked=on;li.classList.toggle('on',on)};
   const range=e=>{
@@ -619,9 +618,8 @@ function selbar(){
   counts();detail();if(!l.length)return b.replaceChildren();
   const add=(icon,text,fn)=>el('button',{title:text,onclick:guard(fn)},ic(icon),text);
   b.replaceChildren(ib('close','Quitar selección',clearSel),el('strong',{textContent:count(l.length,'marcado','marcados')}));
-  if(mode=='saved')b.append(add('trash','Quitar de guardados',()=>forget(l)));
-  else if(mode=='trash')b.append(add('undo','Restaurar',()=>restore(l)));
-  else b.append(add('offline','Copiar al '+DEV,()=>copyOut(l)),add('check','Sin conexión',()=>keep(l)),add('move','Mover',()=>move(l)),add('edit','Renombrar',()=>rename(l)),add('trash','Papelera',()=>trash(l)));
+  if(mode=='trash')b.append(add('undo','Restaurar',()=>restore(l)));
+  else b.append(add('offline','Copiar al '+DEV,()=>copyOut(l)),add('move','Mover',()=>move(l)),add('edit','Renombrar',()=>rename(l)),add('trash','Papelera',()=>trash(l)));
 }
 function counts(){
   const l=[...sel.values()],sum=x=>x.reduce((s,f)=>s+(+f.size||0),0),d=shown.filter(isDir).length;
@@ -643,9 +641,9 @@ async function tallies(){
 }
 
 /* ---------- Panel lateral ---------- */
-const PLACES=[['home','home','Mi unidad',()=>{online();return go([root])}],['recent','clock','Recientes',()=>recent()],['starred','star','Destacados',()=>starred()],['shared','users','Compartidos conmigo',()=>shared()],['trash','trash','Papelera',()=>bin()],['saved','offline','Guardados sin conexión',()=>{$('q').value='';return saved()}]]
-  // En Android no salen; lo guardado se abre solo al entrar sin internet
-  .filter(p=>PC||!['shared','saved'].includes(p[0]));
+const PLACES=[['home','home','Mi unidad',()=>{online();return go([root])}],['recent','clock','Recientes',()=>recent()],['starred','star','Destacados',()=>starred()],['shared','users','Compartidos conmigo',()=>shared()],['trash','trash','Papelera',()=>bin()]]
+  // En Android no sale
+  .filter(p=>PC||p[0]!='shared');
 const pins=()=>(cfg.pins||[]).filter(p=>p.who==cfg.email&&!isSecret(p.name)&&!veil.has(p.id));
 function side(){
   const row=(k,icon,text,fn)=>{const b=el('button',{className:'go',title:text,onclick:guard(()=>{drawer(false);return fn()})},ic(icon),el('span',{textContent:text}));b.dataset.k=k;return b};
@@ -682,7 +680,7 @@ function detail(){
     p.replaceChildren(el('header',{},el('h3',{textContent:l.length?count(l.length,'elemento marcado','elementos marcados'):$('where').textContent.split('›').pop()}),close),
       facts([['Tamaño',size(x.reduce((s,i)=>s+(+i.size||0),0))+' en archivos'],...[...by].map(([k,n])=>[k,n.toLocaleString('es')])]),el('small',{textContent:l.length?'':'Marca un archivo para ver aquí su información.'}));return;
   }
-  const big=picture(f,600);big.classList.add('big');const im=f.imageMediaMetadata,v=f.videoMediaMetadata,w=mode!='saved'&&mode!='trash'&&webEditor(f);
+  const big=picture(f,600);big.classList.add('big');const im=f.imageMediaMetadata,v=f.videoMediaMetadata,w=mode!='trash'&&webEditor(f);
   const note=el('textarea',{value:f.description||'',placeholder:'Escribe una nota. También sirve para buscarlo.',ariaLabel:'Nota'}),
     save=el('button',{textContent:'Guardar nota',hidden:true,onclick:guard(async()=>{const t=note.value;await patch(f.id,{},{description:t});f.description=t;save.hidden=true;toast('Nota guardada')})});
   note.oninput=()=>{save.hidden=note.value==(f.description||'')};
@@ -692,7 +690,7 @@ function detail(){
     f.owners&&['Propietario',f.owners[0].displayName||f.owners[0].emailAddress],f.shared!=null&&['Acceso',open2all(f)?'Cualquiera con el enlace':f.shared?'Compartido':'Solo tú'],!f.loose&&['Está en',f.trail?.map(t=>t.name).join(' › ')||f.path]]);
   if(isDir(f)&&mode!='trash')d.append(el('dt',{textContent:'Contenido'}),total);
   p.replaceChildren(el('header',{},el('h3',{textContent:f.name}),close),big,
-    el('div',{className:'acts'},...(mode=='trash'?[]:[el('button',{textContent:'Abrir',onclick:guard(()=>(lastPaint[1].open||openItem)(f))}),w&&el('button',{textContent:'Editar en Google',title:'Abrir con '+w.name,onclick:guard(()=>openWeb(f))})].filter(Boolean))),d,...(mode=='saved'||mode=='trash'?[]:[note,save]));
+    el('div',{className:'acts'},...(mode=='trash'?[]:[el('button',{textContent:'Abrir',onclick:guard(()=>(lastPaint[1].open||openItem)(f))}),w&&el('button',{textContent:'Editar en Google',title:'Abrir con '+w.name,onclick:guard(()=>openWeb(f))})].filter(Boolean))),d,...(mode=='trash'?[]:[note,save]));
 }
 const open2all=f=>(f.permissionIds||[]).some(i=>/^anyone/.test(i));
 const facts=l=>el('dl',{},...l.filter(x=>x&&x[1]).flatMap(([k,v])=>[el('dt',{textContent:k}),el('dd',{textContent:v})]));
@@ -722,7 +720,7 @@ const newMenu=()=>[...(PC?[]:[{i:'camera',t:'Hacer foto',f:takePhoto},{i:'video'
   ...[['doc','document','Documento de Google'],['sheet','spreadsheet','Hoja de cálculo de Google'],...(PC?[['slides','presentation','Presentación de Google']]:[])].map(([i,g,t])=>({i,t,f:()=>newGoogle(g,t)}))];
 const toggle=(k,v=!cfg[k])=>()=>{cfg[k]=v;saveCfg();theme();repaint();detail()};
 const MENUS={
-  Archivo:()=>[...newMenu(),'-',{i:'offline',t:'Copiar al '+DEV+' lo marcado',f:()=>copyOut(chosen())},...(PC?[{i:'check',t:'Guardar sin conexión lo marcado',f:()=>keep(chosen())}]:[]),{i:'table',t:'Exportar la lista a Excel',f:csv},'-',{i:'gear',t:'Ajustes',f:settings}],
+  Archivo:()=>[...newMenu(),'-',{i:'offline',t:'Copiar al '+DEV+' lo marcado',f:()=>copyOut(chosen())},{i:'table',t:'Exportar la lista a Excel',f:csv},'-',{i:'gear',t:'Ajustes',f:settings}],
   Editar:()=>[{i:'undo',t:'Deshacer',k:'Ctrl+Z',x:!lastUndo,f:undoLast},'-',{i:'cut',t:'Cortar',k:'Ctrl+X',f:()=>take(true)},{i:'copy',t:'Copiar',k:'Ctrl+C',f:()=>take(false)},{i:'paste',t:'Pegar aquí',k:'Ctrl+V',x:!clip,f:paste},'-',{i:'edit',t:'Renombrar',k:'F2',f:()=>rename(chosen())},{i:'move',t:'Mover a…',k:'M',f:()=>move(chosen())},{i:'trash',t:'Enviar a la papelera',k:'Supr',f:()=>trash(chosen())},'-',{i:'check',t:'Marcar todo',k:'Ctrl+A',f:()=>pickAll(true)},{i:'refresh',t:'Invertir la selección',f:()=>{const s=new Set(sel.keys());shown.forEach(f=>pick(f,!s.has(f.id),true));selbar()}},{i:'close',t:'Quitar la selección',k:'Esc',f:clearSel}],
   Ver:()=>[{i:'list',t:'Lista',c:!cfg.grid,f:toggle('grid',false)},{i:'grid',t:'Cuadrícula',k:'V',c:cfg.grid,f:toggle('grid',true)},...(cfg.grid?[['s','Miniaturas pequeñas'],['m','Miniaturas medianas'],['l','Miniaturas grandes']].map(([k,t])=>({i:'image',t,c:(cfg.tile||'m')==k,f:toggle('tile',k)})):[{i:'list',t:'Filas compactas',c:cfg.dense,f:toggle('dense')}]),'-',...sortMenu(),'-',{i:'info',t:'Panel de detalles',k:'I',c:cfg.info,f:info},{i:'menu',t:'Ocultar el panel lateral',c:cfg.noside,f:toggle('noside')},{i:'image',t:'Ocultar la foto de cabecera',c:cfg.nofoto,f:toggle('nofoto')},{i:'full',t:PC?'Poner o quitar pantalla completa':'Pantalla completa',k:PC?'F11':'F',f:full},{i:'refresh',t:'Actualizar',k:'R',f:reload},'-',...THEMES.map(([k,t])=>({i:'paint',t:'Aspecto '+t.toLowerCase(),c:(cfg.theme||'dark')==k,f:toggle('theme',k)}))],
   Ir:()=>[{i:'left',t:'Atrás',k:'Alt+←',x:pos<1,f:()=>step(-1)},{i:'right',t:'Adelante',k:'Alt+→',x:pos>=hist.length-1,f:()=>step(1)},{i:'up',t:'Subir un nivel',k:'Retroceso',f:up},'-',{i:'mail',t:'Correo',f:mailGo},{i:'users',t:'Correos preferentes',f:vipGo},...PLACES.map(p=>({i:p[1],t:p[2],f:p[3]})),...(pins().length?['-',...pins().map(p=>({i:'pin',t:p.name,f:()=>[...document.querySelectorAll('#side .go')].find(b=>b.dataset.k=='pin'+p.id)?.click()}))]:[])],
@@ -755,12 +753,11 @@ function bye(){
 // En el PC la app arranca ya a pantalla completa (la pone Chrome, no la página) y de esa solo se sale con F11
 const full=()=>document.fullscreenElement?document.exitFullscreen():PC&&matchMedia('(display-mode: fullscreen)').matches?toast('Pulsa F11 para salir de la pantalla completa. Arriba saldrán los botones de minimizar y cerrar. Con F11 otra vez, vuelve.'):document.documentElement.requestFullscreen();
 function itemMenu(f,opt={}){
-  if(sel.size>1&&sel.has(f.id)&&mode!='saved'&&mode!='trash')return[{i:'offline',t:'Copiar al '+DEV,f:()=>copyOut(chosen())},{i:'check',t:'Guardar sin conexión',f:()=>keep(chosen())},...(sel.size&&!chosen().some(isDir)?[{i:'mail',t:'Enviar por correo',f:()=>mailFiles(chosen())}]:[]),'-',{i:'cut',t:'Cortar',f:()=>take(true)},{i:'copy',t:'Copiar',f:()=>take(false)},{i:'move',t:'Mover a…',f:()=>move(chosen())},{i:'edit',t:'Renombrar en lote',f:()=>rename(chosen())},{i:'star',t:'Destacar',f:()=>star(chosen(),true)},{i:'pin',t:'Añadir a una búsqueda…',f:()=>tagTo(chosen())},'-',{i:'trash',t:'Enviar a la papelera',d:true,f:()=>trash(chosen())}];
-  if(mode=='saved')return[{i:'open',t:'Abrir',f:()=>view(f)},{i:'trash',t:'Quitar de guardados',d:true,f:()=>forget([f])}];
+  if(sel.size>1&&sel.has(f.id)&&mode!='trash')return[{i:'offline',t:'Copiar al '+DEV,f:()=>copyOut(chosen())},...(sel.size&&!chosen().some(isDir)?[{i:'mail',t:'Enviar por correo',f:()=>mailFiles(chosen())}]:[]),'-',{i:'cut',t:'Cortar',f:()=>take(true)},{i:'copy',t:'Copiar',f:()=>take(false)},{i:'move',t:'Mover a…',f:()=>move(chosen())},{i:'edit',t:'Renombrar en lote',f:()=>rename(chosen())},{i:'star',t:'Destacar',f:()=>star(chosen(),true)},{i:'pin',t:'Añadir a una búsqueda…',f:()=>tagTo(chosen())},'-',{i:'trash',t:'Enviar a la papelera',d:true,f:()=>trash(chosen())}];
   if(mode=='trash')return[{i:'undo',t:'Restaurar',f:()=>restore([f])}];
   const d=isDir(f),t=f.mimeType==LINK&&!f.shortcutDetails?.targetId?f:target(f),g=gtype(t),file=!isDir(t)&&(!g||EXPORT[g]),w=webEditor(f);
   return[{i:'open',t:'Abrir',f:()=>(opt.open||openItem)(f)},w&&{i:look(f)=='text'?'doc':look(f),t:w.convert?'Convertir y abrir con '+w.name:'Abrir con '+w.name,f:()=>openWeb(f)},{i:'info',t:'Detalles',f:()=>{clearSel();focusOn=f;cfg.info=true;saveCfg();detail();buttons()}},mode!='folder'&&{i:'folder',t:'Ir a su carpeta',f:async()=>{const p=await locate(f);await(p.length==1&&p[0].view?p[0].view():go(p));const x=shown.find(s=>s.id==f.id);if(x)pick(x,true)}},'-',
-    file&&{i:'offline',t:g?'Descargar en PDF':'Descargar',f:()=>saveAs(f)},file&&g&&{i:'offline',t:'Descargar como '+EXPORT[g][2],f:()=>saveAs(f,true)},d&&window.showDirectoryPicker&&{i:'offline',t:'Copiar la carpeta al PC',f:()=>copyOut([f])},(file||d)&&{i:'check',t:'Guardar sin conexión',f:()=>keep([f])},file&&{i:'mail',t:'Enviar por correo',f:()=>mailFiles([f])},look(f)=='zip'&&extOf(f.name)=='zip'&&{i:'zip',t:'Descomprimir en Drive',f:()=>unpack(f)},'-',
+    file&&{i:'offline',t:g?'Descargar en PDF':'Descargar',f:()=>saveAs(f)},file&&g&&{i:'offline',t:'Descargar como '+EXPORT[g][2],f:()=>saveAs(f,true)},d&&window.showDirectoryPicker&&{i:'offline',t:'Copiar la carpeta al PC',f:()=>copyOut([f])},file&&{i:'mail',t:'Enviar por correo',f:()=>mailFiles([f])},look(f)=='zip'&&extOf(f.name)=='zip'&&{i:'zip',t:'Descomprimir en Drive',f:()=>unpack(f)},'-',
     {i:'cut',t:'Cortar',f:()=>take(true,[f])},!d&&{i:'copy',t:'Copiar',f:()=>take(false,[f])},{i:'move',t:'Mover a…',f:()=>move([f])},{i:'edit',t:'Renombrar',f:()=>rename([f])},{i:'star',t:f.starred?'Quitar de destacados':'Destacar',f:()=>star([f],!f.starred)},{i:'pin',t:'Añadir a una búsqueda…',f:()=>tagTo([f])},d&&{i:'pin',t:pins().some(p=>p.id==f.id)?'Quitar de ancladas':'Anclar en el panel',f:()=>pin(f)},d&&{i:'paint',t:'Color de la carpeta',f:()=>color(f)},'-',
     {i:'users',t:'Quién tiene acceso',f:()=>access(f)},!d&&!g&&f.mimeType!=LINK&&{i:'history',t:'Versiones anteriores',f:()=>versions(f)},f.webViewLink&&{i:'link',t:'Copiar enlace',f:async()=>{await navigator.clipboard.writeText(f.webViewLink);toast('Enlace copiado. Solo lo abrirá quien tenga permiso.')}},f.webViewLink&&{i:'open',t:'Ver en Google Drive',f:()=>{window.open(withAcct(f.webViewLink),'_blank','noopener')}},'-',{i:'trash',t:'Enviar a la papelera',d:true,f:()=>trash([f])}];
 }
@@ -1170,46 +1167,6 @@ function copyOut(files){
   ]);
 }
 
-/* ---------- Guardados sin conexión ---------- */
-function store(access,fn){
-  return new Promise((ok,ko)=>{
-    const o=indexedDB.open('carpeta',1);
-    o.onupgradeneeded=()=>o.result.createObjectStore('f',{keyPath:'id'});
-    o.onerror=()=>ko(o.error);
-    o.onsuccess=()=>{const db=o.result,t=db.transaction('f',access),r=fn(t.objectStore('f'));t.oncomplete=()=>{db.close();ok(r.result)};t.onerror=t.onabort=()=>{db.close();ko(t.error)}};
-  });
-}
-async function keep(files){
-  navigator.storage?.persist?.();
-  say('Preparando…');const all=await expand(files);say();const list=all.filter(exportable);
-  const r=await run('Guardando sin conexión',list,async({f})=>{const x=await download(f);await store('readwrite',s=>s.put(x))},2);
-  clearSel();report(r,count(r.ok.length,'archivo disponible','archivos disponibles')+' sin conexión'+(PC?'':'. Se abren solos al entrar sin internet'));
-}
-async function saved(){
-  const q=$('q').value,n=begin('saved',saved);crumbs('Guardados sin conexión');loading();
-  const all=(await store('readonly',s=>s.getAll())).filter(x=>!(x.path||'').split(/[\/›]/).some(isSecret));if(n!=seq)return;
-  paint(all.filter(x=>fold(x.name).includes(fold(q.trim()))),{
-    empty:all.length?'Ningún guardado coincide.':'Aún no hay nada. Marca archivos o carpetas y pulsa «Sin conexión».',
-    open:x=>view(x),
-    buttons:all.length?[el('button',{textContent:'Actualizar los que hayan cambiado',onclick:guard(()=>refreshSaved(all))})]:[]
-  });
-}
-async function forget(l){
-  await store('readwrite',s=>{let r;l.forEach(x=>{r=s.delete(x.id)});return r});await saved();
-  toast(count(l.length,'archivo quitado','archivos quitados')+' de este dispositivo. En Drive siguen igual.',async()=>{await store('readwrite',s=>{let r;l.forEach(({id,name,mimeType,path,modifiedTime,size,blob})=>{r=s.put({id,name,mimeType,path,modifiedTime,size,blob})});return r});await saved()});
-}
-async function refreshSaved(all){
-  const r=await run('Actualizando guardados',all,async x=>{
-    const f=await(await api(`${API}/${x.id}?fields=${FIELDS},trashed&supportsAllDrives=true`)).json();
-    if(f.trashed)return'papelera';
-    if(f.modifiedTime==x.modifiedTime)return'igual';
-    const y=await download(f);y.path=x.path;await store('readwrite',s=>s.put(y));return'nuevo';
-  },2);
-  if(mode=='saved')await saved();
-  const c=v=>r.ok.filter(o=>o[1]==v).length;
-  report(r,count(c('nuevo'),'archivo actualizado','archivos actualizados')+`, ${c('igual')} ya al día`+(c('papelera')?`, ${c('papelera')} en la papelera de Drive (se conserva tu copia)`:''));
-}
-
 /* ---------- Cambios en Drive ---------- */
 async function trash(l){
   const groups=new Map();
@@ -1260,7 +1217,7 @@ async function move(l){
   dialog(l.length==1?'Mover «'+l[0].name+'»':'Mover '+l.length+' elementos',[q,s,btn('Mover aquí',async()=>{if(!s.value)throw Error('elige una carpeta');await moveTo(l,s.value,dirs.find(d=>d.id==s.value).p)})]);
 }
 function take(cut,l=chosen()){
-  if(mode=='saved'||mode=='trash')throw Error('aquí no se puede copiar ni cortar');
+  if(mode=='trash')throw Error('aquí no se puede copiar ni cortar');
   if(!cut&&l.some(isDir))throw Error('Google no permite copiar carpetas; marca solo archivos');
   clip={cut,l};if(cut)repaint();toast(count(l.length,'elemento','elementos')+(cut?' para mover':' para copiar')+'. Ve a la carpeta de destino y pulsa Ctrl+V.');
 }
@@ -3325,7 +3282,7 @@ function arrow(e){
   e.preventDefault();const d={ArrowDown:w,ArrowUp:-w,ArrowRight:1,ArrowLeft:-1}[e.key],n=l[i<0?0:Math.max(0,Math.min(l.length-1,i+d))];n.focus();n.scrollIntoView({block:'nearest'});
 }
 addEventListener('keydown',e=>{
-  if($('dlg').open||!$('pop').hidden)return;const k=e.key.toLowerCase(),ctrl=e.ctrlKey||e.metaKey,ed=mode!='saved'&&mode!='trash';
+  if($('dlg').open||!$('pop').hidden)return;const k=e.key.toLowerCase(),ctrl=e.ctrlKey||e.metaKey,ed=mode!='trash';
   if(V){
     if(typing(e)||e.target.tagName=='VIDEO'||e.target.tagName=='AUDIO')return;
     if(V.play&&k!='arrowright'&&k!='arrowleft'){e.preventDefault();return playing(false)}
@@ -3356,7 +3313,7 @@ if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(
 if(PC)fetch('/pc/vivo',{method:'POST',headers:{'X-AppDrive':'1'}}).catch(()=>dialog('Puede que esta copia sea antigua',[para('La has abierto desde el navegador, y así sale la última copia guardada en este ordenador. Pueden faltar mejoras.'),para('Ciérrala y ábrela con el icono Teixugueiras_Drive del escritorio.')],'Seguir con esta copia'));
 try{const t=JSON.parse(sessionStorage.tk||'null');if(t&&t.client==cfg.client&&t.expires>Date.now()){token=t.token;expires=t.expires;mailOn=!!t.mail;wipeOn=!!t.wipe;$('login').hidden=true}}catch(e){}
 if(cfg.email)idxLoad();
-if(!navigator.onLine)guard(saved)();
+if(!navigator.onLine){blank('folder','No hay conexión a internet. En cuanto vuelva, la app sigue sola.',el('button',{className:'pri',textContent:'Reintentar',onclick:()=>location.reload()}));addEventListener('online',()=>location.reload(),{once:true})}
 else if(valid())guard(start)();
 else blank('folder',cfg.email?'Conecta tu cuenta para ver tus archivos.':'Pulsa Conectar y entra con la cuenta de Google de la comunidad.',el('button',{className:'pri',textContent:'Conectar',onclick:guard(()=>login())}),install_);
 $('home_').onclick=guard(()=>{online();return go([root])});APART.forEach(a=>{$('in_'+a.k).onclick=guard(()=>toggleApart(a))});$('in_wide').onclick=guard(toggleWide);

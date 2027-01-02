@@ -1362,11 +1362,6 @@ async function summary(){
   const l=Object.entries(by).sort((a,b)=>b[1].s-a[1].s||b[1].n-a[1].n),top=Math.max(1,...l.map(x=>x[1].s));
   dialog('Resumen de «'+here_.name+'»',[para(count(all.length,'archivo','archivos')+' · '+size(all.reduce((s,f)=>s+(+f.size||0),0))),...l.map(([k,v])=>{const i=el('i');i.style.cssText=`width:${v.s/top*100}%;background:${v.c}`;return el('div',{className:'r'},el('span',{},k,el('small',{textContent:count(v.n,'archivo','archivos')+' · '+size(v.s)}),el('span',{className:'bar'},i)))})]);
 }
-const old=()=>virtual('Sin tocar desde hace más de 2 años',async()=>{const lim=new Date(Date.now()-2*365.25*864e5).toISOString();return(await everything()).filter(f=>!isDir(f)&&f.modifiedTime<lim).sort(SORT.size).slice(0,1000)},{empty:'No hay archivos tan antiguos.',note:'Hasta 1000, los más grandes primero. La fecha es la de la última modificación, no la última vez que se abrieron.'});
-const audit=()=>virtual('Lo que tienes compartido',async()=>{
-  const l=(await everything()).filter(f=>f.ownedByMe&&f.shared);
-  return[...l.filter(open2all).map(f=>({...f,group:'Cualquiera que tenga el enlace puede abrirlo'})),...l.filter(f=>!open2all(f)).map(f=>({...f,group:'Compartido con personas concretas'}))];
-},{empty:'No tienes nada compartido.',note:'Para quitar un acceso, abre las opciones del archivo y elige «Quién tiene acceso».'});
 function tidy(){
   online();if(mode!='folder')throw Error('abre antes la carpeta que quieres ordenar');
   const base=here(),files=shown.filter(f=>!isDir(f)&&f.mimeType!=LINK);if(!files.length)throw Error('no hay archivos sueltos en esta carpeta');
@@ -1517,8 +1512,8 @@ const realFiles=async()=>(await everything()).filter(f=>!isDir(f));
 // En Android el menú va recortado a lo que se usa; en el PC está completo
 const TOOLS=[
   ...(PC?[{i:'pc',t:'Descargas del PC',f:downloads}]:[]),
-  {i:'image',t:'Fotos por fecha',f:gallery},{i:'chart',t:'Qué ocupa espacio',f:()=>{online();return space()}},{i:'twins',t:'Archivos repetidos',f:duplicates},...(PC?[{i:'shield',t:'Qué tengo compartido',f:audit}]:[]),{i:'tidy',t:'Ordenar esta carpeta',f:tidy},
-  ...(PC?[{i:'table',t:'Resumen por tipos',f:()=>{online();return summary()}},{i:'big',t:'Archivos más grandes',f:()=>virtual('Los más grandes',async()=>(await realFiles()).sort(SORT.size).slice(0,200))}]:[]),{i:'history',t:'Recuperar del backup',f:bkDialog},{i:'clock',t:'Archivos antiguos',f:old},{i:'broom',t:'Carpetas vacías',f:empties},
+  {i:'image',t:'Fotos por fecha',f:gallery},{i:'chart',t:'Qué ocupa espacio',f:()=>{online();return space()}},{i:'twins',t:'Archivos repetidos',f:duplicates},{i:'tidy',t:'Ordenar esta carpeta',f:tidy},
+  ...(PC?[{i:'table',t:'Resumen por tipos',f:()=>{online();return summary()}},{i:'big',t:'Archivos más grandes',f:()=>virtual('Los más grandes',async()=>(await realFiles()).sort(SORT.size).slice(0,200))}]:[]),{i:'history',t:'Recuperar del backup',f:bkDialog},{i:'broom',t:'Carpetas vacías',f:empties},
   {i:'offline',t:'Copiar esta carpeta al '+DEV,f:()=>{online();return copyOut([{...here(),mimeType:FOLDER,trail:stack.slice(0,-1)}])}},{i:'table',t:'Exportar la lista a Excel',f:()=>{online();return csv()}}
 ];
 function tools(){dialog('Herramientas',[el('div',{className:'cmds'},...TOOLS.map(t=>{const b=btn('',t.f);b.className='cmd';b.style.cssText='display:flex;gap:12px;align-items:center';b.append(ic(t.i),t.t);return b}))])}
@@ -3183,6 +3178,8 @@ if(PC)setInterval(()=>pc('vivo').catch(()=>{}),6e5);
 const readPc=async x=>new File([await(await pc('descarga?n='+encodeURIComponent(x.name))).blob()],x.name,{type:x.type,lastModified:x.time});
 const mark=x=>[x.name,x.size,x.time].join('|');
 const sent=()=>{try{return new Set(JSON.parse(localStorage.sent||'[]'))}catch(e){return new Set()}};
+/* Lo que se quita de la lista de Descargas: solo deja de salir en este ordenador; los archivos no se tocan */
+const gonePc=()=>{try{return new Set(JSON.parse(localStorage.gonePc||'[]'))}catch(e){return new Set()}};
 /* Lista de carpetas de Drive para elegir destino */
 async function pickFolder(title,label,fn){
   toast('Leyendo tus carpetas…');const l=(await everything()).filter(isDir).map(x=>({id:x.id,name:x.name,p:pathOf(x)+x.name})).sort((a,b)=>a.p.localeCompare(b.p,'es',{numeric:true}));$('toast').hidden=true;
@@ -3192,7 +3189,9 @@ async function pickFolder(title,label,fn){
 }
 async function downloads(){
   online();if(!root)throw Error('pulsa Conectar');
-  const base=mode=='folder'&&here()?.id?here():root,marked=new Map(),box=el('div',{className:'pcl'}),q=el('input',{type:'search',placeholder:'Buscar en Descargas',ariaLabel:'Buscar en Descargas'}),only=el('input',{type:'checkbox'}),bs=[];let l=[];
+  const base=mode=='folder'&&here()?.id?here():root,marked=new Map(),box=el('div',{className:'pcl'}),q=el('input',{type:'search',placeholder:'Buscar en Descargas',ariaLabel:'Buscar en Descargas'}),only=el('input',{type:'checkbox'}),bs=[];let l=[],all_=[];
+  const zero=btn('Vaciar la lista',()=>{const s=gonePc();l.forEach(x=>s.add(mark(x)));localStorage.gonePc=JSON.stringify([...s]);marked.clear();sift()},true),back_=btn('',()=>{localStorage.removeItem('gonePc');sift()},true);
+  const sift=()=>{const g=gonePc();l=all_.filter(x=>!g.has(mark(x)));for(const n of marked.keys())if(!l.some(x=>x.name==n))marked.delete(n);zero.hidden=!l.length;back_.hidden=l.length==all_.length;back_.textContent='Volver a mostrar lo quitado ('+(all_.length-l.length)+')';paintPc();label()};
   const paintPc=()=>{
     const done=sent(),v=l.filter(x=>(!only.checked||x.wa)&&fold(x.name).includes(fold(q.value)));
     box.replaceChildren(...v.map(x=>{
@@ -3200,7 +3199,7 @@ async function downloads(){
       return el('label',{className:'r'},c,picture({name:x.name,mimeType:x.type}),el('span',{},x.name,el('small',{textContent:[size(x.size),when(x.time),x.wa&&'WhatsApp',done.has(mark(x))&&'ya subido'].filter(Boolean).join(' · ')})),
         el('button',{type:'button',textContent:'Ver',onclick:guard(async e=>{if(x.size>BIG)throw Error('es demasiado grande para la vista previa');const f=await readPc(x);await view({name:x.name,mimeType:x.type,size:x.size,blob:f})})}));
     }));
-    if(!v.length)box.append(para(only.checked?'No reconozco ningún archivo de WhatsApp. Desmarca la casilla para verlos todos.':l.length?'Ningún nombre coincide.':'La carpeta Descargas está vacía.'));
+    if(!v.length)box.append(para(only.checked&&l.length?'No reconozco ningún archivo de WhatsApp. Desmarca la casilla para verlos todos.':l.length?'Ningún nombre coincide.':all_.length?'No hay nada nuevo en Descargas.':'La carpeta Descargas está vacía.'));
   };
   const label=()=>{const n=marked.size;bs[0].textContent=n?`Subir ${count(n,'archivo','archivos')} a «${base.name}»`:'Marca los archivos que quieras subir';bs.forEach(b=>{b.disabled=!n});bs[1].hidden=!n};
   const send=async to=>{
@@ -3209,10 +3208,11 @@ async function downloads(){
     r.ok.forEach(([x,f])=>{if(ok.has(f))s.add(mark(x))});localStorage.sent=JSON.stringify([...s].slice(-500));
     if(r.bad.length)toast(`No se ha podido leer «${r.bad[0][0].name}»: ${r.bad[0][1].message}`);
   };
-  const load=async()=>{l=await(await pc('descargas')).json();for(const n of marked.keys())if(!l.some(x=>x.name==n))marked.delete(n);paintPc();label()};
+  const load=async()=>{all_=await(await pc('descargas')).json();
+    const g=gonePc(),now=new Set(all_.map(mark));if(all_.length<300&&[...g].some(k=>!now.has(k)))localStorage.gonePc=JSON.stringify([...g].filter(k=>now.has(k)));sift()};
   bs.push(btn('',()=>send(base)),btn('Elegir otra carpeta de Drive…',()=>pickFolder('¿A qué carpeta de Drive?','Subir aquí',send)));bs[0].className='pri';
   q.oninput=only.onchange=paintPc;await load();
-  dialog('Descargas del PC',[para('Los archivos de la carpeta Descargas de este ordenador, del más nuevo al más antiguo. Al subirlos, los originales se quedan donde están.'),q,el('label',{className:'c'},only,'Solo los de WhatsApp'),box,...bs]);
+  dialog('Descargas del PC',[para('Los archivos de la carpeta Descargas de este ordenador, del más nuevo al más antiguo. Al subirlos, los originales se quedan donde están.'),q,el('label',{className:'c'},only,'Solo los de WhatsApp'),box,...bs,zero,back_]);
   // Al volver de WhatsApp aparece lo que se acabe de descargar
   const again_=()=>{if($('dlg').open&&box.isConnected)load().catch(()=>{});else removeEventListener('focus',again_)};addEventListener('focus',again_);
 }

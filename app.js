@@ -3312,6 +3312,8 @@ if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(
 /* En el PC, si el programa no está en marcha, el navegador enseña la última copia guardada, que puede ser antigua */
 if(PC)fetch('/pc/vivo',{method:'POST',headers:{'X-AppDrive':'1'}}).catch(()=>dialog('Puede que esta copia sea antigua',[para('La has abierto desde el navegador, y así sale la última copia guardada en este ordenador. Pueden faltar mejoras.'),para('Ciérrala y ábrela con el icono Teixugueiras_Drive del escritorio.')],'Seguir con esta copia'));
 try{const t=JSON.parse(sessionStorage.tk||'null');if(t&&t.client==cfg.client&&t.expires>Date.now()){token=t.token;expires=t.expires;mailOn=!!t.mail;wipeOn=!!t.wipe;$('login').hidden=true}}catch(e){}
+// Copias del antiguo guardado sin conexión (quitado en la v84): se borran de cada aparato, a petición del usuario. El índice es otra base y no se toca
+try{indexedDB.deleteDatabase('carpeta')}catch(e){}
 if(cfg.email)idxLoad();
 if(!navigator.onLine){blank('folder','No hay conexión a internet. En cuanto vuelva, la app sigue sola.',el('button',{className:'pri',textContent:'Reintentar',onclick:()=>location.reload()}));addEventListener('online',()=>location.reload(),{once:true})}
 else if(valid())guard(start)();
